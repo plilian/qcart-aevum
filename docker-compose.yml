@@ -1,0 +1,56 @@
+# QCart on QDay Aevum Testnet.
+#   cp .env.example .env   # fill RELAYER_PRIVATE_KEY, SETTLEMENT_ADDRESS, DEMO_OWNER_PRIVATE_KEY, secrets
+#   docker compose up --build
+# Web: http://localhost:3000   API: http://localhost:4000   Demo provider APIs: http://localhost:4100
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: qcart
+      POSTGRES_PASSWORD: qcart
+      POSTGRES_DB: qcart
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qcart"]
+      interval: 3s
+      retries: 20
+
+  providers:
+    build: .
+    command: ["node", "apps/providers/dist/index.js"]
+    environment:
+      PORT: 4100
+      DEMO_CONTROL_TOKEN: ${DEMO_CONTROL_TOKEN:-local-demo-control}
+      MARKET_DATA_LIVE: ${MARKET_DATA_LIVE:-false}
+      RPC_URL: ${RPC_URL:-https://rpc-test.qday.info}
+    ports: ["4100:4100"]
+
+  server:
+    build: .
+    command: ["node", "apps/server/dist/index.js"]
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://qcart:qcart@postgres:5432/qcart
+      PORT: 4000
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:4000}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      DEMO_PROVIDERS_URL: http://providers:4100
+      UPSTREAM_PRIVATE_ALLOWLIST: providers:4100
+      PGLITE_DATA_DIR: /app/.data/pglite
+    depends_on:
+      postgres: { condition: service_healthy }
+      providers: { condition: service_started }
+    ports: ["4000:4000"]
+
+  web:
+    build: .
+    command: ["node", "node_modules/next/dist/bin/next", "start", "-p", "3000"]
+    working_dir: /app/apps/web
+    environment:
+      API_URL: http://server:4000
+      SITE_URL: ${WEB_ORIGIN:-http://localhost:3000}
+    depends_on: [server]
+    ports: ["3000:3000"]
+
+volumes:
+  pgdata:

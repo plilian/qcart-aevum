@@ -1,0 +1,36 @@
+{
+  "name": "qcart",
+  "version": "0.1.0",
+  "private": true,
+  "description": "QCart: the autonomous service marketplace for AI agents, powered by tUSD8 on QDay Aevum Testnet.",
+  "license": "MIT",
+  "workspaces": [
+    "apps/server",
+    "apps/providers",
+    "apps/web",
+    "packages/mcp",
+    "examples/agent-ts"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "npm run dev -w apps/server",
+    "dev:providers": "npm run dev -w apps/providers",
+    "dev:web": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/server && npm run build -w apps/providers && npm run build -w apps/web",
+    "test": "npm run test:contracts && npm run test -w apps/server",
+    "test:contracts": "cd contracts && forge test",
+    "typecheck": "npm run typecheck -w apps/server && npm run typecheck -w apps/providers && npm run typecheck -w packages/mcp",
+    "contracts:abi": "node scripts/sync-abi.mjs",
+    "local:chain": "node scripts/local-chain.mjs",
+    "agent:ts": "npm run start -w examples/agent-ts",
+    "agent:py": "python3 examples/agent-python/research_agent.py",
+    "demo:local": "node scripts/local-demo.mjs",
+    "deploy:testnet": "npm run deploy -w apps/server",
+    "verify:testnet": "npm run verify -w apps/server",
+    "test:all": "npm run test:contracts && npm run test -w apps/server",
+    "contracts:build": "cd contracts && forge build"
+  },
+  "engines": {
+    "node": ">=20.11"
+  }
+}
