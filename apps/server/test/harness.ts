@@ -107,6 +107,9 @@ export async function startHarness(opts: { live?: boolean } = { live: true }): P
     DEMO_CONTROL_TOKEN: 'test-control',
     UPSTREAM_PRIVATE_ALLOWLIST: `127.0.0.1:${providersPort},localhost:${providersPort}`,
     DEMO_SEED_SECRET: 'test-seed',
+    // the purchase suites make many live purchases; the demo wallet's daily caps are tested on their own
+    DEMO_WALLET_PURCHASES_PER_DAY: '100000',
+    DEMO_WALLET_PURCHASES_PER_AGENT_PER_DAY: '100000',
     PGLITE_DATA_DIR: '/tmp/qcart-test-unused/pglite',
   };
   const db = await createDb({ pgliteDir: null });

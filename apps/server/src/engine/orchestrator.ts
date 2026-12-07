@@ -1,4 +1,5 @@
-import type { Hex, Address } from 'viem';
+import { parseEther, type Hex, type Address } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import type { AppContext } from '../context.js';
 import { AppError } from '../lib/errors.js';
 import { newId, onchainPurchaseId, shortRef } from '../lib/ids.js';
@@ -6,12 +7,12 @@ import { canonicalJson, sha256 } from '../lib/crypto.js';
 import { fromUnits, toUnits, minUnits } from '../lib/money.js';
 import { bus, type PurchaseEvent } from '../lib/bus.js';
 import { sleep } from '../lib/mutex.js';
-import { revertReason, PERMANENT_REVERTS, SIMULATED_TX, type SettlementChain } from '../chain/chain.js';
+import { LiveSettlementChain, revertReason, PERMANENT_REVERTS, SIMULATED_TX, type SettlementChain } from '../chain/chain.js';
 import { encodePaymentHeader, verifyQuote, SCHEME_LIVE, SCHEME_SIM, type Quote } from '../adapter/adapter.js';
 import { getAgentRow, getPolicy, sessionKeyOf, type AgentRow, type PolicyRow } from '../registry/agents.js';
 import { audit, securityEvent, track } from '../registry/audit.js';
 import { parseIntent, type PurchaseRequest, type Intent } from './intent.js';
-import { assessRisk, assessTrust, checkCandidatePolicy, decide, type Candidate, type Evaluated, type Decision } from './evaluate.js';
+import { assessRisk, assessTrust, checkCandidatePolicy, decide, type Candidate, type Evaluated, type Decision, type RecipientRule } from './evaluate.js';
 import { reserveBudget, commitReservation, releaseReservation } from './budget.js';
 import { validateResult } from './validation.js';
 import { getMetrics, recordEarnings, recordRefund, recordSecurityIncident, recordValidation } from './performance.js';
@@ -86,6 +87,7 @@ export class Orchestrator {
     } catch {
       throw new AppError('VALIDATION_ERROR', 'max_budget must be a decimal tUSD8 amount', 400);
     }
+    if (!simulate) await this.checkDemoWalletQuota(agent);
     const id = newId('pur');
     await this.ctx.db.query(
       `INSERT INTO purchases (id, agent_id, owner_id, idempotency_key, request_hash, request, task, capability, max_budget_units, optimization, mode, status, stage)
@@ -95,6 +97,41 @@ export class Orchestrator {
     await this.emit(id, 'created', 'created', 'created', `Purchase ${shortRef(id)} received from agent "${agent.name}"${simulate ? ' (simulation mode)' : ''}`, { source: opts.source ?? 'rest' });
     await track(this.ctx, 'purchase_requested', { mode: simulate ? 'simulated' : 'live', source: opts.source ?? 'rest' });
     return { purchase: (await this.get(id))!, replay: false };
+  }
+
+  /**
+   * The shared demo wallet pays for a limited number of on-chain purchases per day, per agent and in total, so its
+   * testnet gas lasts and one visitor cannot use up everyone's share. Simulations are never limited.
+   */
+  private async checkDemoWalletQuota(agent: AgentRow) {
+    const o = await this.ctx.db.one<{ is_demo: boolean }>(`SELECT is_demo FROM owners WHERE id=$1`, [agent.owner_id]);
+    if (!o?.is_demo) return;
+    const cfg = this.ctx.cfg;
+    const r = await this.ctx.db.one<{ total: number; mine: number }>(
+      `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE agent_id=$2)::int AS mine
+         FROM purchases WHERE owner_id=$1 AND mode='live' AND created_at > now() - interval '1 day'`,
+      [agent.owner_id, agent.id],
+    );
+    const simulate = 'Run it as a simulation (simulate: true) to see the same flow without an on-chain payment.';
+    if (Number(r?.mine ?? 0) >= cfg.DEMO_WALLET_PURCHASES_PER_AGENT_PER_DAY) {
+      throw new AppError('RATE_LIMITED', `This agent has made ${cfg.DEMO_WALLET_PURCHASES_PER_AGENT_PER_DAY} on-chain purchases with the shared demo wallet today. ${simulate}`, 429);
+    }
+    if (Number(r?.total ?? 0) >= cfg.DEMO_WALLET_PURCHASES_PER_DAY) {
+      throw new AppError('RATE_LIMITED', `The shared demo wallet has reached today's on-chain purchase limit. ${simulate}`, 429);
+    }
+    const chain = this.ctx.chain;
+    if (chain instanceof LiveSettlementChain && cfg.DEMO_OWNER_PRIVATE_KEY) {
+      const [gas, funds] = await Promise.all([
+        chain.nativeBalance(chain.relayer.address).catch(() => null),
+        chain.tokenBalance(privateKeyToAccount(cfg.DEMO_OWNER_PRIVATE_KEY as Hex).address).catch(() => null),
+      ]);
+      if (gas !== null && gas < parseEther(cfg.DEMO_GAS_RESERVE)) {
+        throw new AppError('RATE_LIMITED', `The shared demo wallet is out of test gas for now. ${simulate}`, 429);
+      }
+      if (funds !== null && funds < toUnits('0.50')) {
+        throw new AppError('RATE_LIMITED', `The shared demo wallet is refilling: demo earnings return to it every minute. Try again in a minute, or ${simulate.charAt(0).toLowerCase()}${simulate.slice(1)}`, 429);
+      }
+    }
   }
 
   /** Runs (or joins) execution; resolves when the purchase reaches a terminal or waiting state, or on timeout. */
@@ -298,6 +335,16 @@ export class Orchestrator {
     const intent = p.intent as Intent;
     const agent = await getAgentRow(this.ctx, p.agent_id);
     const policy = await getPolicy(this.ctx, p.agent_id);
+    // A mandate with a recipient allowlist (always the case for the shared demo wallet) can only pay listed payees:
+    // providers outside the list are excluded before payment instead of failing at the on-chain lock.
+    let restricted: { mandateId: Hex; demo: boolean } | null = null;
+    if (p.mode === 'live' && agent.mandate_id) {
+      const m = await this.chainFor(p).getMandate(agent.mandate_id as Hex).catch(() => null);
+      if (m?.restrictRecipients) {
+        const o = await this.ctx.db.one<{ is_demo: boolean }>(`SELECT is_demo FROM owners WHERE id=$1`, [agent.owner_id]);
+        restricted = { mandateId: agent.mandate_id as Hex, demo: Boolean(o?.is_demo) };
+      }
+    }
     const excluded: string[] = (p.evaluation?.excluded_service_ids as string[]) ?? [];
 
     const services = await this.ctx.db.query<Row>(
@@ -381,7 +428,19 @@ export class Orchestrator {
         pendingUncertainPayments: Number(pending?.n ?? 0),
         recentDuplicate: Boolean(dup),
       });
-      const pol = checkCandidatePolicy(policy, c, risk, intent.privacy.allow_data_retention || policy.allow_data_retention);
+      let recipientRule: RecipientRule | undefined;
+      if (restricted) {
+        const ok = await this.chainFor(p).isMandateRecipientAllowed(restricted.mandateId, c.payout_address as Address).catch(() => false);
+        recipientRule = {
+          allowed: ok,
+          detail: ok
+            ? 'Payee is allowed by the on-chain spending authorization'
+            : restricted.demo
+              ? "The shared demo wallet only pays QCart's demo providers"
+              : "Payee is not on this agent's on-chain recipient list",
+        };
+      }
+      const pol = checkCandidatePolicy(policy, c, risk, intent.privacy.allow_data_retention || policy.allow_data_retention, recipientRule);
       evals.push({ candidate: c, trust, risk, policy: pol, capability_match: 1 });
     }
     const decision = decide(evals, intent.optimization, intent.max_latency_ms);

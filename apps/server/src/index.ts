@@ -2,6 +2,7 @@ import { loadDotEnv } from './lib/env.js';
 loadDotEnv();
 import { buildApp } from './app.js';
 import { seedDemo, publishDemoServices, ensureDemoMandate } from './seed.js';
+import { revokeUnrestrictedDemoMandates, startDemoRecycler } from './demo/demo-wallet.js';
 import { sleep } from './lib/mutex.js';
 
 async function main() {
@@ -32,7 +33,10 @@ async function main() {
         await sleep(5000);
       }
       if (ctx.chain && cfg.DEMO_OWNER_PRIVATE_KEY) {
+        await revokeUnrestrictedDemoMandates(ctx).catch((e) => app.log.warn({ err: e }, 'unrestricted demo mandates not revoked'));
         await ensureDemoMandate(ctx, seeded.research.id).catch((e) => app.log.warn({ err: e }, 'demo mandate not created'));
+        // Every round: return demo earnings to the demo wallet, then renew the research agent's mandate if it ran low.
+        startDemoRecycler(ctx, () => ensureDemoMandate(ctx, seeded.research.id).then(() => undefined));
       }
     })();
   }

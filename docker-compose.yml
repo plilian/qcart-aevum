@@ -5,7 +5,11 @@
 # APIs and PostgreSQL stay on the stack's own internal network, so nothing clashes with other projects on the host.
 # deploy/server-deploy.sh sets HTTP_PORT, HTTPS_PORT and CADDYFILE when another web server already uses 80/443.
 x-app: &app
-  build: .
+  build:
+    context: .
+    args:
+      NODE_IMAGE: ${QCART_NODE_IMAGE:-node:22-bookworm-slim}
+      NPM_REGISTRY: ${QCART_NPM_REGISTRY:-}
   image: qcart-app:latest
   restart: unless-stopped
   init: true

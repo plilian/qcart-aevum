@@ -146,10 +146,16 @@ Containers restart automatically after a crash or a server reboot.
 
 | Wallet | Needs | Used for |
 |---|---|---|
-| Demo owner `0xB905C409D2FCBaf6323Cd822BC452c8909cf4053` | tUSD8 (and a little tQDAY) | pays 0.30 tUSD8 into escrow per demo purchase |
-| Relayer `0xf673E147305324226f6511D064036BA72eBFacdc` | tQDAY | gas for lock, release and refund |
+| Demo owner `0xB905C409D2FCBaf6323Cd822BC452c8909cf4053` | ~2 tUSD8 and a little tQDAY | pays demo purchases into escrow; signs visitors' spending authorizations |
+| Relayer `0xf673E147305324226f6511D064036BA72eBFacdc` | tQDAY | gas for lock, release and refund (about 0.0006 tQDAY per purchase) |
 
-Top them up from the QDay faucet (Discord `/faucet`) before sharing the link, and check them on the explorer: `https://explorer-test.qday.info/address/<wallet>`.
+The public demo is built to run on one faucet drip:
+
+- **It can't be drained.** Every spending authorization the demo wallet signs carries an on-chain recipient list: QCart's own demo providers only. The contract refuses to pay anyone else, including providers that visitors register. Each visitor's authorization is capped (`DEMO_WALLET_MAX_TOTAL`, `DEMO_WALLET_MAX_PER_TX`, at most 24 hours), and the demo wallet signs at most `DEMO_WALLET_AUTHORIZATIONS_PER_DAY` of them and pays for at most `DEMO_WALLET_PURCHASES_PER_DAY` on-chain purchases a day. Simulated purchases are not limited.
+- **The tUSD8 goes round.** The demo providers' payout keys derive from `DEMO_SEED_SECRET`, so every `DEMO_RECYCLE_INTERVAL_SEC` the server sends their earnings back to the demo wallet (the relayer tops up their gas first). Each return is in the audit log as `demo.earnings_recycled`.
+- **Older unrestricted authorizations are revoked** at start-up, and the seeded research agent's authorization (at most 5 tUSD8, 7 days) renews itself when it runs low.
+
+Only gas is really spent. Check the balances on the explorer (`https://explorer-test.qday.info/address/<wallet>`); the server log warns when the demo wallet drops under 1 tUSD8. Visitors who have their own test tokens can sign with their own wallet in the setup wizard instead.
 
 ## Troubleshooting
 
@@ -160,6 +166,8 @@ Top them up from the QDay faucet (Discord `/faucet`) before sharing the link, an
 | Sign-in or demo workspace doesn't stick | The site must be opened over `https://`. Session cookies are HTTPS-only in production. |
 | Purchases fail with balance or allowance errors | The demo owner wallet is out of tUSD8. Top it up (step 9). |
 | Transactions fail or time out | The relayer is out of tQDAY, or the RPC is unreachable (step 5). |
+| "cannot reach Docker Hub" | Some networks block Docker Hub. The install script then uses images already on the server, the mirror Docker is configured with, or a public mirror (pulled by name and tagged; Docker's settings are not changed). If none works, ask your host for a mirror and run `QCART_REGISTRY_MIRROR=<host> bash /root/qcart-upload/run.sh <domain> /root/qcart-upload`. The npm registry has the same fallback (`QCART_NPM_REGISTRY=<https://mirror>`). |
+| The shared demo wallet "reached today's limit" | The daily caps in step 9 did their job. Raise `DEMO_WALLET_AUTHORIZATIONS_PER_DAY` or `DEMO_WALLET_PURCHASES_PER_DAY` in `/opt/qcart/.env` and run `docker compose -p qcart up -d`. |
 | Build stops with "Killed" | Not enough memory: add swap (step 2) and run `docker compose up -d --build` again. |
 | Port 80 or 443 already in use by another site | Use `deploy/server-deploy.sh`: it keeps the existing web server and connects QCart through it. Manually: set `HTTP_PORT=127.0.0.1:8380`, `HTTPS_PORT=127.0.0.1:8381`, `CADDYFILE=Caddyfile.local` in `.env` and forward the domain to `http://127.0.0.1:8380`. |
 

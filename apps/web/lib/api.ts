@@ -33,7 +33,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 
 function friendly(code: string | undefined, message: string) {
   if (code === 'UNAUTHORIZED' && /Sign in/.test(message)) return message;
-  if (code === 'RATE_LIMITED') return 'Too many requests. Wait a moment and try again.';
+  if (code === 'RATE_LIMITED' && /^Rate limit exceeded/i.test(message)) return 'Too many requests. Wait a moment and try again.';
   if (code === 'INTERNAL') return 'Something went wrong on our side. Your funds are safe; try again.';
   return message;
 }

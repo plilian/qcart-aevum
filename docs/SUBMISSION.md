@@ -60,6 +60,7 @@ That single call runs the whole purchase, with no human in the loop:
 | **Escrow** | Funds go only to the bound, registered provider after validation, or back to the owner. Each purchase id can settle only once. |
 | **Deterministic money logic** | The optional LLM only turns free text into a structured intent. Eligibility, budgets and payments are code plus the contract. |
 | **Output quarantine** | Malicious or secret-like provider output never reaches the agent: it is refunded and logged as a security incident. |
+| **Recipient allowlist** | A mandate can list the only payees it may pay. The public demo wallet uses this: it pays only QCart's demo providers, whose earnings flow back to it, so anyone can try real payments and nobody can drain it. |
 
 ### Proven on QDay Aevum Testnet
 
@@ -113,9 +114,9 @@ Prefer to run it yourself? `npm run demo:local` starts the whole stack with a lo
 - **Contract:** Solidity 0.8.28 with OpenZeppelin 5 (EIP712, ECDSA, SafeERC20, Ownable2Step, Pausable, ReentrancyGuard).
 - **Engine:** Fastify and TypeScript. A persistent purchase state machine with deterministic purchase ids, reconciliation before any repayment (never double-pays), atomic budget reservations, idempotency keys, SSRF protection and schema-validated I/O.
 - **App:** Next.js public site, interactive demo, 3-step agent setup with wallet sign-in, live execution view, receipts, policies, and a provider portal.
-- **105 automated tests, all passing:**
+- **113 automated tests, all passing:**
   - 30 contract tests
-  - 52 server tests: unit, end-to-end on a live chain, and integration with the TypeScript agent, the Python agent and MCP
+  - 60 server tests: unit, end-to-end on a live chain (including the shared demo wallet protections), and integration with the TypeScript agent, the Python agent and MCP
   - 23 browser tests
 - **Docs:** [architecture](https://github.com/plilian/qcart-aevum/blob/main/docs/ARCHITECTURE.md), [API](https://github.com/plilian/qcart-aevum/blob/main/docs/API.md), [smart contracts](https://github.com/plilian/qcart-aevum/blob/main/docs/SMART_CONTRACTS.md), [security](https://github.com/plilian/qcart-aevum/blob/main/docs/SECURITY.md), [testing](https://github.com/plilian/qcart-aevum/blob/main/docs/TESTING.md), [deployments](https://github.com/plilian/qcart-aevum/blob/main/docs/DEPLOYMENTS.md), [roadmap](https://github.com/plilian/qcart-aevum/blob/main/docs/ROADMAP.md).
 
@@ -125,9 +126,9 @@ Prefer to run it yourself? `npm run demo:local` starts the whole stack with a lo
 |---|---|
 | **Innovation** | Two-key mandates with escrow for agents. Risk-aware autonomous selection where price never overrides policy. An HTTP 402 adapter bound to on-chain proof. Malicious-output quarantine with on-chain refund. |
 | **UX & presentation** | A 5-second value proposition on the home page, a playground with no wallet, 3 steps to activation, and plain-language decisions on every purchase. |
-| **Technical quality & integration** | Real tUSD8 escrow on Aevum, a verified contract, a recoverable state machine, and 105 passing tests. |
+| **Technical quality & integration** | Real tUSD8 escrow on Aevum, a verified contract, a recoverable state machine, and 113 passing tests. |
 | **Real-world utility** | Zero-code API monetization for providers and one-call purchasing for any agent over REST or MCP. |
-| **Safety, trust & controls** | On-chain caps, expiry and revocation; least-privilege keys; encrypted secrets; output quarantine; receipts with hashes. |
+| **Safety, trust & controls** | On-chain caps, expiry and revocation; least-privilege keys; encrypted secrets; output quarantine; receipts with hashes. The public demo wallet's authorizations carry an on-chain recipient list, so visitors can't drain it. |
 | **Demo** | The 1-minute video, the live playground with failure switches, and the on-chain evidence run. |
 | **Documentation** | README, architecture, API with OpenAPI, contracts, security, limitations, roadmap and a deploy guide. |
 

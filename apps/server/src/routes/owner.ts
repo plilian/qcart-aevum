@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import type { Address, Hex } from 'viem';
+import { parseEther, type Address, type Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import type { AppContext } from '../context.js';
 import type { Orchestrator } from '../engine/orchestrator.js';
 import { purchaseView, ownerOverview } from '../engine/views.js';
@@ -10,6 +11,7 @@ import { bus, type PurchaseEvent } from '../lib/bus.js';
 import { shortRef } from '../lib/ids.js';
 import { LiveSettlementChain } from '../chain/chain.js';
 import { OwnerActions } from '../chain/owner-actions.js';
+import { clampDemoLimits, demoAuthorizationsToday, demoPayees, ensureDemoAllowance } from '../demo/demo-wallet.js';
 import {
   createAgent,
   createAgentInput,
@@ -173,18 +175,23 @@ export async function ownerRoutes(app: FastifyInstance, ctx: AppContext, orch: O
     const balance = ctx.chain ? await ctx.chain.tokenBalance(owner.wallet_address as Address).catch(() => null) : null;
     const allowance = ctx.chain ? await ctx.chain.allowance(owner.wallet_address as Address).catch(() => null) : null;
     const gas = ctx.chain ? await ctx.chain.nativeBalance(owner.wallet_address as Address).catch(() => null) : null;
+    const demo = owner.is_demo && ctx.cfg.DEMO_OWNER_PRIVATE_KEY ? clampDemoLimits(ctx, p) : null;
+    const demoRecipients = demo ? (await demoPayees(ctx)).map((x) => x.address) : [];
     return {
       chain_id: ctx.cfg.CHAIN_ID,
       settlement_address: ctx.cfg.SETTLEMENT_ADDRESS ?? null,
       token_address: ctx.cfg.TUSD8_ADDRESS,
       token_decimals: ctx.cfg.TUSD8_DECIMALS,
       session_key: agent.session_key_address,
-      total_limit_units: p.total_budget_units,
-      per_tx_limit_units: p.per_tx_limit_units,
-      daily_limit_units: p.daily_limit_units,
-      expires_at: Math.floor(new Date(p.expires_at).getTime() / 1000),
-      restrict_recipients: false,
-      recipients: [],
+      total_limit_units: demo ? demo.totalUnits.toString() : p.total_budget_units,
+      per_tx_limit_units: demo ? demo.perTxUnits.toString() : p.per_tx_limit_units,
+      daily_limit_units: demo ? demo.dailyUnits.toString() : p.daily_limit_units,
+      expires_at: demo ? demo.expiresAt : Math.floor(new Date(p.expires_at).getTime() / 1000),
+      restrict_recipients: Boolean(demo),
+      recipients: demoRecipients,
+      demo_wallet: demo
+        ? { max_total: fromUnits(demo.totalUnits), max_per_payment: fromUnits(demo.perTxUnits), hours: 24, pays_only_demo_providers: true, earnings_recycled: ctx.cfg.DEMO_RECYCLE_EARNINGS }
+        : null,
       owner_wallet: owner.wallet_address,
       wallet: { tusd8_balance: balance === null ? null : fromUnits(balance), allowance: allowance === null ? null : fromUnits(allowance), tqday_wei: gas?.toString() ?? null },
       faucet_url: 'https://faucet.qday.info/en',
@@ -211,30 +218,50 @@ export async function ownerRoutes(app: FastifyInstance, ctx: AppContext, orch: O
   });
 
   /** Demo workspace only: the server signs the owner transactions with DEMO_OWNER_PRIVATE_KEY. */
-  app.post<{ Params: { id: string } }>('/v1/owner/agents/:id/mandate/demo', async (req) => {
+  app.post<{ Params: { id: string } }>('/v1/owner/agents/:id/mandate/demo', { config: { rateLimit: { max: 5, timeWindow: '1 day' } } }, async (req) => {
     const owner = await requireOwner(ctx, req);
     if (!owner.is_demo || !ctx.cfg.DEMO_OWNER_PRIVATE_KEY) throw new AppError('FORBIDDEN', 'Only the demo workspace can authorize spending server-side. Use your wallet.', 403);
     if (!(ctx.chain instanceof LiveSettlementChain)) throw new AppError('CHAIN_NOT_CONFIGURED', 'Live settlement is not configured', 503);
     const agent = await getAgentRow(ctx, req.params.id);
     if (agent.owner_id !== owner.id) throw notFound('Agent');
+    if ((await demoAuthorizationsToday(ctx, owner.id)) >= ctx.cfg.DEMO_WALLET_AUTHORIZATIONS_PER_DAY) {
+      throw new AppError('RATE_LIMITED', 'The shared demo wallet has reached today\'s limit. Connect your own Aevum wallet, or try the playground (no wallet needed).', 429);
+    }
+    const payees = await demoPayees(ctx);
+    if (!payees.length) throw new AppError('CONFLICT', 'The demo providers are still starting. Try again in a minute.', 503);
+    if ((await ctx.chain.nativeBalance(privateKeyToAccount(ctx.cfg.DEMO_OWNER_PRIVATE_KEY as Hex).address)) < parseEther('0.005')) {
+      throw new AppError('RATE_LIMITED', 'The shared demo wallet is out of test gas for now. Connect your own Aevum wallet, or try the playground (no wallet needed).', 429);
+    }
     const p = await getPolicy(ctx, agent.id);
+    const lim = clampDemoLimits(ctx, p);
     const actions = new OwnerActions(ctx.cfg, ctx.chain, ctx.cfg.DEMO_OWNER_PRIVATE_KEY as Hex);
-    const allowance = await ctx.chain.allowance(actions.address);
-    let approveTx: string | null = null;
-    if (allowance < BigInt(p.total_budget_units)) approveTx = await actions.approve(BigInt(p.total_budget_units) * 4n);
+    const approveTx = await ensureDemoAllowance(ctx, actions);
     const { hash, mandateId } = await actions.createMandate({
       sessionKey: agent.session_key_address as Address,
-      totalLimit: BigInt(p.total_budget_units),
-      perTxLimit: BigInt(p.per_tx_limit_units),
-      dailyLimit: BigInt(p.daily_limit_units),
-      expiresAt: Math.floor(new Date(p.expires_at).getTime() / 1000),
-      restrictRecipients: false,
-      recipients: [],
+      totalLimit: lim.totalUnits,
+      perTxLimit: lim.perTxUnits,
+      dailyLimit: lim.dailyUnits,
+      expiresAt: lim.expiresAt,
+      restrictRecipients: true,
+      recipients: payees.map((x) => x.address),
     });
+    // Keep the off-chain policy equal to what the demo wallet actually authorized on-chain.
+    await ctx.db.query(
+      `UPDATE policies SET total_budget_units=$2, per_tx_limit_units=LEAST(per_tx_limit_units,$3), per_request_limit_units=LEAST(per_request_limit_units,$3),
+         daily_limit_units=$4, expires_at=to_timestamp($5), version=version+1, updated_at=now() WHERE agent_id=$1`,
+      [agent.id, lim.totalUnits.toString(), lim.perTxUnits.toString(), lim.dailyUnits.toString(), lim.expiresAt],
+    );
     await ctx.db.query(`UPDATE agents SET mandate_id=$2, mandate_tx_hash=$3 WHERE id=$1`, [agent.id, mandateId, hash]);
-    await audit(ctx, { ownerId: owner.id, actorType: 'owner', actorId: owner.id, action: 'mandate.created', targetType: 'agent', targetId: agent.id, data: { mandate_id: mandateId, tx_hash: hash, approve_tx: approveTx } });
+    await audit(ctx, { ownerId: owner.id, actorType: 'owner', actorId: owner.id, action: 'mandate.created', targetType: 'agent', targetId: agent.id, data: { mandate_id: mandateId, tx_hash: hash, approve_tx: approveTx, demo_wallet: true, total: fromUnits(lim.totalUnits), recipients: payees.length } });
     await track(ctx, 'setup_spending_authorized', { demo: true });
-    return { ok: true, mandate_id: mandateId, tx_hash: hash, approve_tx_hash: approveTx, explorer_url: ctx.cfg.isAevum ? `${ctx.cfg.EXPLORER_URL}/tx/${hash}` : null };
+    return {
+      ok: true,
+      mandate_id: mandateId,
+      tx_hash: hash,
+      approve_tx_hash: approveTx,
+      explorer_url: ctx.cfg.isAevum ? `${ctx.cfg.EXPLORER_URL}/tx/${hash}` : null,
+      limits: { total: fromUnits(lim.totalUnits), per_payment: fromUnits(lim.perTxUnits), daily: fromUnits(lim.dailyUnits), expires_at: new Date(lim.expiresAt * 1000).toISOString(), pays_only_demo_providers: true },
+    };
   });
 
   /** Revoke: on-chain revocation (wallet, or demo key) + immediate off-chain revocation of the agent. */

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { keccak256, toHex, type Address, type Hex } from 'viem';
+import type { Address, Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { AppContext } from './context.js';
 import { getOrCreateOwner } from './registry/owners.js';
@@ -9,6 +9,8 @@ import { createProvider, createService, payoutVerificationMessage, publishServic
 import { MARKET_DATA_INPUT_SCHEMA, MARKET_DATA_OUTPUT_SCHEMA } from './registry/catalog.js';
 import { LiveSettlementChain } from './chain/chain.js';
 import { OwnerActions } from './chain/owner-actions.js';
+import { clampDemoLimits, demoKey, demoPayees, ensureDemoAllowance } from './demo/demo-wallet.js';
+import { fromUnits, toUnits } from './lib/money.js';
 
 /**
  * Demonstration providers. They are self-hosted by this project (apps/providers), clearly flagged `is_demo`,
@@ -16,9 +18,7 @@ import { OwnerActions } from './chain/owner-actions.js';
  * → register payout on-chain → adapter test → publish. Market data comes from labelled fixtures unless the
  * provider app runs with MARKET_DATA_LIVE=true.
  */
-export function demoKey(ctx: AppContext, label: string): Hex {
-  return keccak256(toHex(`${ctx.cfg.DEMO_SEED_SECRET}:${label}`));
-}
+export { demoKey };
 
 const marketOut = MARKET_DATA_OUTPUT_SCHEMA as unknown as Record<string, unknown>;
 const marketIn = MARKET_DATA_INPUT_SCHEMA as unknown as Record<string, unknown>;
@@ -272,31 +272,48 @@ export async function publishDemoServices(ctx: AppContext): Promise<{ published:
   return { published, pending };
 }
 
-/** Testnet demo workspace: create the research agent's on-chain mandate with DEMO_OWNER_PRIVATE_KEY (once). */
+/**
+ * Testnet demo workspace: keep the research agent's on-chain mandate usable. It is signed by the shared demo
+ * wallet, so it may only pay QCart's demo providers, holds at most 5.00 tUSD8 and lasts at most 7 days; it is
+ * renewed when revoked, expired, nearly used up, or created before recipient restriction existed.
+ */
 export async function ensureDemoMandate(ctx: AppContext, agentId: string) {
   if (!(ctx.chain instanceof LiveSettlementChain) || !ctx.cfg.DEMO_OWNER_PRIVATE_KEY) return null;
   const agent = await getAgentRow(ctx, agentId);
+  const actions = new OwnerActions(ctx.cfg, ctx.chain, ctx.cfg.DEMO_OWNER_PRIVATE_KEY as Hex);
   if (agent.mandate_id) {
     const m = await ctx.chain.getMandate(agent.mandate_id as Hex).catch(() => null);
-    if (m && !m.revoked && m.expiresAt * 1000 > Date.now()) return agent.mandate_id;
+    if (m && !m.revoked && m.expiresAt * 1000 > Date.now() + 3_600_000) {
+      const left = m.totalLimit - m.spent;
+      if (m.restrictRecipients && left >= toUnits('0.50')) return agent.mandate_id;
+      // Renewing: retire the old authorization first so only one stays active.
+      await actions.revokeMandate(agent.mandate_id as Hex);
+    }
+  }
+  const payees = await demoPayees(ctx);
+  if (!payees.length) {
+    ctx.log.warn('Demo mandate not created yet: no demo provider has a registered payout wallet');
+    return null;
   }
   const p = await getPolicy(ctx, agentId);
-  const actions = new OwnerActions(ctx.cfg, ctx.chain, ctx.cfg.DEMO_OWNER_PRIVATE_KEY as Hex);
+  const lim = clampDemoLimits(ctx, p, { maxTotal: '5.00', hours: 168 });
   const balance = await ctx.chain.tokenBalance(actions.address);
-  if (balance === 0n) {
-    ctx.log.warn(`Demo owner ${actions.address} has no tUSD8. Fund it at https://faucet.qday.info/en`);
-  }
-  if ((await ctx.chain.allowance(actions.address)) < BigInt(p.total_budget_units)) await actions.approve(BigInt(p.total_budget_units) * 4n);
+  if (balance === 0n) ctx.log.warn(`Demo owner ${actions.address} has no tUSD8. Fund it at https://faucet.qday.info/en`);
+  await ensureDemoAllowance(ctx, actions);
   const { mandateId, hash } = await actions.createMandate({
     sessionKey: agent.session_key_address as Address,
-    totalLimit: BigInt(p.total_budget_units),
-    perTxLimit: BigInt(p.per_tx_limit_units),
-    dailyLimit: BigInt(p.daily_limit_units),
-    expiresAt: Math.floor(new Date(p.expires_at).getTime() / 1000),
-    restrictRecipients: false,
-    recipients: [],
+    totalLimit: lim.totalUnits,
+    perTxLimit: lim.perTxUnits,
+    dailyLimit: lim.dailyUnits,
+    expiresAt: lim.expiresAt,
+    restrictRecipients: true,
+    recipients: payees.map((x) => x.address),
   });
   await ctx.db.query(`UPDATE agents SET mandate_id=$2, mandate_tx_hash=$3 WHERE id=$1`, [agentId, mandateId, hash]);
-  ctx.log.info(`Demo research-agent mandate ${mandateId} created (tx ${hash})`);
+  await ctx.db.query(
+    `UPDATE policies SET per_tx_limit_units=LEAST(per_tx_limit_units,$2), per_request_limit_units=LEAST(per_request_limit_units,$2), updated_at=now() WHERE agent_id=$1`,
+    [agentId, lim.perTxUnits.toString()],
+  );
+  ctx.log.info(`Demo research-agent mandate ${mandateId} created: ${fromUnits(lim.totalUnits)} tUSD8, ${payees.length} demo payees only (tx ${hash})`);
   return mandateId;
 }

@@ -182,7 +182,13 @@ export interface PolicyCheck {
   detail: string;
 }
 
-export function checkCandidatePolicy(p: PolicyRow, c: Candidate, risk: RiskAssessment, allowRetentionOverride: boolean) {
+/** On-chain recipient allowlist of the paying mandate, when it has one. */
+export interface RecipientRule {
+  allowed: boolean;
+  detail: string;
+}
+
+export function checkCandidatePolicy(p: PolicyRow, c: Candidate, risk: RiskAssessment, allowRetentionOverride: boolean, recipient?: RecipientRule) {
   const price = c.quoted_price_units ?? c.listed_price_units;
   const checks: PolicyCheck[] = [];
   const chk = (rule: string, passed: boolean, detail: string) => checks.push({ rule, passed, detail });
@@ -196,6 +202,7 @@ export function checkCandidatePolicy(p: PolicyRow, c: Candidate, risk: RiskAsses
   chk('per_request_limit', price <= BigInt(p.per_request_limit_units), `Price ${fromUnits(price)} ≤ per-purchase cap ${fromUnits(p.per_request_limit_units)} tUSD8`);
   chk('per_tx_limit', price <= BigInt(p.per_tx_limit_units), `Price ${fromUnits(price)} ≤ per-payment cap ${fromUnits(p.per_tx_limit_units)} tUSD8`);
   chk('max_risk', risk.score <= p.max_risk, `Risk ${risk.score} ≤ maximum ${p.max_risk}`);
+  if (recipient) chk('mandate_recipient', recipient.allowed, recipient.detail);
   const needsReview = risk.score > p.review_risk_above || (p.manual_review_above_units !== null && price > BigInt(p.manual_review_above_units));
   return { checks, passed: checks.every((c) => c.passed), needsReview };
 }

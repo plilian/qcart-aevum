@@ -12,7 +12,7 @@ Agents discover, evaluate, buy and use digital services on their own,<br />insid
 
 [![Aevum Testnet](https://img.shields.io/badge/QDay%20Aevum-Testnet%2044005-7c3aed)](https://explorer-test.qday.info)
 [![Contract verified](https://img.shields.io/badge/contract-verified-1ea25c)](https://explorer-test.qday.info/address/0xC2DFC76F39FDAe94c599DDb55840EB27F6c50184)
-[![Tests](https://img.shields.io/badge/tests-105%20passing-1ea25c)](docs/TESTING.md)
+[![Tests](https://img.shields.io/badge/tests-113%20passing-1ea25c)](docs/TESTING.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0b1220)](LICENSE)
 
 **[▶ Demo video](https://youtu.be/qpopih8hNZY)** ·

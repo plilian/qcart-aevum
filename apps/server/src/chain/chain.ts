@@ -132,6 +132,8 @@ export interface SettlementChain {
   allowance(owner: Address): Promise<bigint>;
   nativeBalance(address: Address): Promise<bigint>;
   isRegisteredRecipient(address: Address): Promise<boolean>;
+  /** True when the mandate may pay this recipient (always true for mandates without a recipient allowlist). */
+  isMandateRecipientAllowed(mandateId: Hex, recipient: Address): Promise<boolean>;
   registerRecipient(address: Address): Promise<Hex>;
   blockTimestamp(): Promise<number>;
 }
@@ -323,6 +325,23 @@ export class LiveSettlementChain implements SettlementChain {
       args: [address],
     })) as boolean;
   }
+  async isMandateRecipientAllowed(mandateId: Hex, recipient: Address) {
+    const m = await this.getMandate(mandateId);
+    if (!m || !m.restrictRecipients) return true;
+    return (await this.publicClient.readContract({
+      address: this.settlement,
+      abi: settlementAbi,
+      functionName: 'mandateRecipientAllowed',
+      args: [mandateId, recipient],
+    })) as boolean;
+  }
+  /** Relayer sends native gas (tQDAY) to an address; serialized with the relayer's other transactions. */
+  sendNative(to: Address, value: bigint): Promise<Hex> {
+    return this.sendLock.run(async () => {
+      const nonce = await this.publicClient.getTransactionCount({ address: this.relayer.address, blockTag: 'pending' });
+      return this.wallet.sendTransaction({ account: this.relayer, chain: this.chain, to, value, nonce });
+    });
+  }
   async blockTimestamp() {
     const b = await this.publicClient.getBlock();
     return Number(b.timestamp);
@@ -418,6 +437,9 @@ export class SimulatedSettlementChain implements SettlementChain {
     return 0n;
   }
   async isRegisteredRecipient() {
+    return true;
+  }
+  async isMandateRecipientAllowed() {
     return true;
   }
   async registerRecipient(): Promise<Hex> {

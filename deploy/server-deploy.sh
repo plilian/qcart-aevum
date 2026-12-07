@@ -84,10 +84,66 @@ if curl -fsS --max-time 15 -X POST https://rpc-test.qday.info -H 'content-type: 
 else
   warn "Could not reach https://rpc-test.qday.info: the site runs, but on-chain payments need it"
 fi
-HUB=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 https://registry-1.docker.io/v2/ || true)
-case "$HUB" in
-  200 | 401) ok "Docker Hub reachable (base images)" ;;
-  *) if [ "$DRY" = 1 ]; then warn "Docker Hub not reachable (HTTP $HUB)"; else die "This server cannot reach Docker Hub (HTTP $HUB); the images cannot be downloaded."; fi ;;
+# Base images (node for the build, postgres, caddy). Docker Hub is blocked from some networks, so this finds a
+# source that works WITHOUT changing Docker's own settings (that would restart every other container here):
+# images already on this server, Docker Hub, a mirror Docker is already configured with, or a public mirror
+# (pulled by its own name, then tagged). QCART_REGISTRY_MIRROR=<host> tries your own mirror first.
+IMAGES=(node:22-bookworm-slim postgres:16-alpine caddy:2-alpine)
+PUBLIC_MIRRORS="mirror.gcr.io docker.arvancloud.ir docker.iranserver.com focker.ir registry.docker.ir hub.hamdocker.ir docker.mobinhost.com dockerhub.timeweb.cloud docker.m.daocloud.io"
+http_code() { curl -s -o /dev/null -w '%{http_code}' --max-time "${2:-10}" "$1" 2>/dev/null || true; }
+reg_ok() { case "$(http_code "https://$1/v2/")" in 200 | 401) return 0 ;; *) return 1 ;; esac; }
+MISSING=()
+DAEMON_MIRRORS=""
+if [ "$HAVE_DOCKER" = 1 ]; then
+  for i in "${IMAGES[@]}"; do docker image inspect "$i" >/dev/null 2>&1 || MISSING+=("$i"); done
+  DAEMON_MIRRORS=$(docker info --format '{{range .RegistryConfig.Mirrors}}{{.}} {{end}}' 2>/dev/null || true)
+  DAEMON_MIRRORS=${DAEMON_MIRRORS% }
+else
+  MISSING=("${IMAGES[@]}")
+fi
+HUB_OK=0; reg_ok registry-1.docker.io && HUB_OK=1
+IMG_MIRRORS=""
+for m in ${QCART_REGISTRY_MIRROR:-} $PUBLIC_MIRRORS; do reg_ok "$m" && IMG_MIRRORS="$IMG_MIRRORS $m"; done
+IMG_MIRRORS=${IMG_MIRRORS# }
+if [ ${#MISSING[@]} -eq 0 ]; then
+  ok "Base images already on this server (node, postgres, caddy)"
+elif [ "$HUB_OK" = 1 ]; then
+  ok "Docker Hub reachable (base images)"
+elif [ -n "$DAEMON_MIRRORS" ] || [ -n "$IMG_MIRRORS" ]; then
+  SRC=""
+  [ -n "$DAEMON_MIRRORS" ] && SRC="the Docker mirror this server already uses ($DAEMON_MIRRORS)"
+  [ -n "$IMG_MIRRORS" ] && SRC="${SRC:+$SRC, or }the public mirror ${IMG_MIRRORS%% *}"
+  ok "Docker Hub is blocked here; base images will come from $SRC (Docker settings stay unchanged)"
+elif [ "$DRY" = 1 ]; then
+  warn "Docker Hub and the known Docker mirrors are not reachable from this server"
+else
+  die "This server can reach neither Docker Hub nor a known Docker Hub mirror, so the base images (${MISSING[*]}) cannot be downloaded.
+    Ask your hosting provider which Docker registry mirror to use, then run on the server:
+      QCART_REGISTRY_MIRROR=<mirror host> bash /root/qcart-upload/run.sh $DOMAIN /root/qcart-upload
+    (or pull ${MISSING[*]} onto the server any other way and double-click the deploy file again)."
+fi
+
+# Build packages come from the npm registry; fall back to a public npm mirror if it is blocked.
+NPM_REGISTRY=""
+if [ "$(http_code https://registry.npmjs.org/react 15)" = 200 ]; then
+  ok "npm registry reachable (build packages)"
+else
+  for r in ${QCART_NPM_REGISTRY:-} https://registry.npmmirror.com https://mirror-npm.runflare.com https://npm.iranrepo.ir; do
+    if [ "$(http_code "${r%/}/react" 15)" = 200 ]; then NPM_REGISTRY=${r%/}; break; fi
+  done
+  if [ -n "$NPM_REGISTRY" ]; then
+    ok "registry.npmjs.org is blocked here; build packages will come from $NPM_REGISTRY"
+  elif [ "$DRY" = 1 ]; then
+    warn "Neither the npm registry nor a known npm mirror is reachable"
+  else
+    die "This server cannot reach the npm registry or a known npm mirror, so the app cannot be built.
+    If your hosting provider offers an npm mirror, run on the server:
+      QCART_NPM_REGISTRY=<https://mirror> bash /root/qcart-upload/run.sh $DOMAIN /root/qcart-upload"
+  fi
+fi
+case "$(http_code https://acme-v02.api.letsencrypt.org/directory)" in
+  200) ok "Let's Encrypt reachable (HTTPS certificate)" ;;
+  *) warn "Let's Encrypt is not reachable from this server: the HTTPS certificate may not be issued" ;;
 esac
 
 # Who owns a port: "" (free), "qcart" (this project), "docker:<name>" (another container) or a process name.
@@ -238,6 +294,32 @@ rollback() {
 # ---------------------------------------------------------------- 4. build and start
 step "4/6 Building and starting QCart (first time: about 5 to 10 minutes)"
 cd "$APP"
+# Base images: Docker Hub (or this server's Docker mirror) first, then the reachable public mirrors by name.
+NODE_IMAGE=node:22-bookworm-slim
+fetch_image() {
+  local img=$1 m
+  docker image inspect "$img" >/dev/null 2>&1 && return 0
+  if [ "$HUB_OK" = 1 ] || [ -n "$DAEMON_MIRRORS" ]; then
+    timeout 900 docker pull -q "$img" >/dev/null 2>&1 && { ok "$img (Docker Hub)"; return 0; }
+  fi
+  for m in $IMG_MIRRORS; do
+    if timeout 900 docker pull -q "$m/library/$img" >/dev/null 2>&1; then
+      docker tag "$m/library/$img" "$img"
+      [ "$img" = node:22-bookworm-slim ] && NODE_IMAGE="$m/library/$img"
+      ok "$img (from mirror $m)"
+      return 0
+    fi
+  done
+  return 1
+}
+for i in "${IMAGES[@]}"; do
+  fetch_image "$i" || { rollback; die "Could not download the base image $i from Docker Hub or any reachable mirror. Run again later, or set QCART_REGISTRY_MIRROR (see above)."; }
+done
+set_env_app() {
+  if grep -q "^$1=" "$APP/.env"; then sed -i "s|^$1=.*|$1=$2|" "$APP/.env"; else printf '%s=%s\n' "$1" "$2" >>"$APP/.env"; fi
+}
+set_env_app QCART_NODE_IMAGE "$NODE_IMAGE"
+set_env_app QCART_NPM_REGISTRY "$NPM_REGISTRY"
 if ! docker compose -p "$PROJECT" build; then
   rollback
   die "The build failed. If the log above says 'Killed', the server ran out of memory: free some RAM or add swap, then run again."
@@ -303,7 +385,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_buffering off;
         proxy_read_timeout 120s;
@@ -340,7 +422,7 @@ else
   warn "Your existing web server on ports 80/443 needs one rule: send $DOMAIN to http://127.0.0.1:$LOCAL_HTTP"
   info "Caddy:  $DOMAIN { reverse_proxy 127.0.0.1:$LOCAL_HTTP }"
   info "Apache: ProxyPass / http://127.0.0.1:$LOCAL_HTTP/  and  ProxyPassReverse / http://127.0.0.1:$LOCAL_HTTP/"
-  info "nginx:  location / { proxy_pass http://127.0.0.1:$LOCAL_HTTP; proxy_set_header Host \$host; proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for; }"
+  info "nginx:  location / { proxy_pass http://127.0.0.1:$LOCAL_HTTP; proxy_set_header Host \$host; proxy_set_header X-Forwarded-For \$remote_addr; }"
   RESULT=3
 fi
 

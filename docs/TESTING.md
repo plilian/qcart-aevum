@@ -10,6 +10,7 @@ Every result below was produced by actually running the suites (container: Node 
 | Server unit tests (Vitest) | `npm run test -w apps/server` | **21 / 21 passed** |
 | Server end-to-end on a live local chain (Vitest + Anvil + real contract + real provider APIs) | same | **28 / 28 passed** |
 | External integrations: TypeScript agent, Python agent, MCP stdio | same | **3 / 3 passed** |
+| Shared demo wallet protections on a live local chain | same | **8 / 8 passed** |
 | Browser end-to-end (Playwright + Chrome, desktop + mobile) against `npm run demo:local` | `python tests/ui/ui_e2e.py` | **23 / 23 checks passed** |
 | Production builds | `npm run build -w apps/server && … -w apps/providers && … -w apps/web` (`tsc`, `next build`) | Pass, no type errors |
 | Aevum rehearsal of the signed testnet evidence run (chain id 44005 replica on Anvil, tUSD8 at its real address) | `scripts/testnet-evidence.mjs` + replay | **14 / 14 steps as expected** (11 succeed, 3 revert exactly as designed) |
@@ -59,6 +60,16 @@ See [SMART_CONTRACTS.md](SMART_CONTRACTS.md#tests-forge-test--30-passing): manda
 
 ### Playground
 - ✅ playground (simulation mode) > runs without wallet or credentials and is clearly labelled as simulated
+
+## Shared demo wallet (8)
+- ✅ the seeded agent's on-chain mandate only pays QCart's demo providers, with capped limits
+- ✅ a visitor's own provider is never paid by the demo wallet, even when it is the cheapest
+- ✅ visitor authorizations are restricted and capped, whatever limits the visitor asks for
+- ✅ demo provider earnings return to the demo wallet (gas topped up by the relayer when needed)
+- ✅ the seeded agent's authorization is renewed when nearly used up, and the old one is revoked
+- ✅ unrestricted authorizations signed earlier by the demo wallet are revoked at start-up
+- ✅ on-chain purchases paid by the demo wallet are capped per agent and per day; simulations still run
+- ✅ the relayer and the demo wallet share gas when one runs low
 
 ## External agent integrations (3)
 - ✅ external agent integrations > TypeScript research agent identifies the gap, buys market data, and finishes its task (with HMAC signing)

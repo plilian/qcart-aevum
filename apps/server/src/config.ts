@@ -68,6 +68,20 @@ const schema = z.object({
   DEMO_SEED_SECRET: z.string().default('agentrouter-demo-providers-v1'),
   DEMO_PROVIDERS_URL: z.string().url().default('http://localhost:4100'),
   DEMO_CONTROL_TOKEN: z.string().default('local-demo-control'),
+  /** Shared demo wallet: most it may authorize for one visitor's agent (tUSD8), and per payment. */
+  DEMO_WALLET_MAX_TOTAL: z.string().default('2.00'),
+  DEMO_WALLET_MAX_PER_TX: z.string().default('0.50'),
+  /** Shared demo wallet: how many new spending authorizations it signs per day, across all visitors. */
+  DEMO_WALLET_AUTHORIZATIONS_PER_DAY: z.coerce.number().int().min(1).default(50),
+  /** Shared demo wallet: on-chain purchases per day across all visitors (each costs the relayer about 0.0006 tQDAY gas). */
+  DEMO_WALLET_PURCHASES_PER_DAY: z.coerce.number().int().min(1).default(100),
+  /** Shared demo wallet: on-chain purchases per day for one agent, so one visitor cannot use up everyone's share. */
+  DEMO_WALLET_PURCHASES_PER_AGENT_PER_DAY: z.coerce.number().int().min(1).default(20),
+  /** tQDAY the relayer always keeps for finishing payments already in escrow (release or refund). */
+  DEMO_GAS_RESERVE: z.string().default('0.1'),
+  /** Return the testnet earnings of QCart's own demo providers to the demo wallet, so the public demo stays funded. */
+  DEMO_RECYCLE_EARNINGS: bool(true),
+  DEMO_RECYCLE_INTERVAL_SEC: z.coerce.number().int().min(30).default(60),
 
   // ---- Provider Adapter outbound safety -----------------------------------------------------------------
   /** Comma-separated host:port pairs allowed even though they resolve to private addresses (dev demo providers). */

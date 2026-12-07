@@ -263,13 +263,19 @@ function StepRules({ agent, network, isDemo, wallet, onDone }: { agent: any; net
               <div className="flex justify-between"><span className="text-muted">Agent session key</span><span className="font-mono text-xs">{params?.session_key?.slice(0, 8)}…</span></div>
             </div>
             {params?.wallet?.tusd8_balance === '0.00' && <Alert tone="warn" title="No tUSD8 yet">Claim test tUSD8 and tQDAY (for gas) at <a className="font-semibold underline" href="https://faucet.qday.info/en" target="_blank" rel="noreferrer">faucet.qday.info</a>, then return here.</Alert>}
+            {isDemo && params?.demo_wallet && (
+              <Alert tone="info" title="Shared demo wallet">
+                It authorizes up to {params.demo_wallet.max_total} tUSD8 for this agent ({params.demo_wallet.max_per_payment} per payment, {params.demo_wallet.hours} hours) and can only pay QCart&apos;s demo providers: the contract refuses any other payee.
+                {params.demo_wallet.earnings_recycled ? ' Their testnet earnings flow back to the demo wallet, so the demo stays funded for the next visitor.' : ''}
+              </Alert>
+            )}
             {isDemo ? (
               <Button className="w-full" onClick={authorizeDemo} loading={busy}><Coins className="size-4" />Authorize with the demo wallet</Button>
             ) : (
               <Button className="w-full" onClick={authorizeWallet} loading={busy} disabled={!hasWallet()}><Wallet className="size-4" />Approve tUSD8 & create mandate</Button>
             )}
             {progress && <p className="text-xs text-muted">{progress}</p>}
-            <p className="text-xs text-muted">Your wallet approves tUSD8 for the AgentRouterSettlement contract and creates a mandate with these limits. Funds stay in your wallet until a purchase locks them in escrow. You can revoke at any time.</p>
+            <p className="text-xs text-muted">{isDemo ? 'The demo wallet' : 'Your wallet'} approves tUSD8 for the AgentRouterSettlement contract and creates a mandate with these limits. Funds stay in the wallet until a purchase locks them in escrow. You can revoke at any time.</p>
           </div>
         )}
       </Card>
