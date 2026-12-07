@@ -77,11 +77,13 @@ const schema = z.object({
   DEMO_WALLET_PURCHASES_PER_DAY: z.coerce.number().int().min(1).default(100),
   /** Shared demo wallet: on-chain purchases per day for one agent, so one visitor cannot use up everyone's share. */
   DEMO_WALLET_PURCHASES_PER_AGENT_PER_DAY: z.coerce.number().int().min(1).default(20),
+  /** The public interactive demo runs real Aevum purchases with the shared demo wallet, up to this many a day. */
+  DEMO_PLAYGROUND_LIVE_PER_DAY: z.coerce.number().int().min(0).default(60),
   /** tQDAY the relayer always keeps for finishing payments already in escrow (release or refund). */
   DEMO_GAS_RESERVE: z.string().default('0.1'),
   /** Return the testnet earnings of QCart's own demo providers to the demo wallet, so the public demo stays funded. */
   DEMO_RECYCLE_EARNINGS: bool(true),
-  DEMO_RECYCLE_INTERVAL_SEC: z.coerce.number().int().min(30).default(60),
+  DEMO_RECYCLE_INTERVAL_SEC: z.coerce.number().int().min(15).default(30),
 
   // ---- Provider Adapter outbound safety -----------------------------------------------------------------
   /** Comma-separated host:port pairs allowed even though they resolve to private addresses (dev demo providers). */

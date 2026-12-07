@@ -46,7 +46,7 @@ export default async function DevelopersPage() {
           <h2>Quick start</h2>
           <ol className="list-decimal space-y-1.5 pl-5 text-[15px] text-slate-700">
             <li><Link href="/setup" className="font-semibold text-brand-700">Connect an agent</Link> to get a scoped API key (shown once).</li>
-            <li>Set spending rules and sign the on-chain mandate (or use the demo workspace).</li>
+            <li>Set spending rules and sign the on-chain mandate (or use the shared demo wallet).</li>
             <li>Call <code>POST /v1/purchases</code> whenever your agent needs a capability it lacks.</li>
           </ol>
           <Code title="bash">{`export QCART_URL=http://localhost:4000      # or your deployment

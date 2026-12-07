@@ -341,7 +341,10 @@ for _ in $(seq 1 30); do
   if docker compose -p "$PROJECT" exec -T web node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" 2>/dev/null; then WEB_OK=1; break; fi
   WEB_OK=0; sleep 3
 done
-[ "${WEB_OK:-0}" = 1 ] || die "The web app does not answer (docker compose -p qcart logs web)."
+if [ "${WEB_OK:-0}" != 1 ]; then
+  docker compose -p "$PROJECT" logs --tail 40 web || true
+  die "The web app does not answer (its last log lines are above)."
+fi
 ok "Web app up and connected to the API"
 rm -rf "$APP.failed"
 

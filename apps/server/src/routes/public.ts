@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
+import type { Address, Hex } from 'viem';
+import { LiveSettlementChain } from '../chain/chain.js';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import type { Orchestrator } from '../engine/orchestrator.js';
 import { purchaseView } from '../engine/views.js';
 import { handleAdapterCall } from '../adapter/adapter.js';
 import { AppError, notFound } from '../lib/errors.js';
-import { fromUnits } from '../lib/money.js';
+import { fromUnits, toUnits } from '../lib/money.js';
 import { getServiceDetail, listMarketplace } from '../registry/services.js';
 import { CATEGORIES, CATEGORY_LABELS, CAPABILITIES } from '../registry/catalog.js';
 import { getAgentRow } from '../registry/agents.js';
@@ -80,10 +82,10 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext, orch: 
     return reply.status(out.status).send(out.body);
   });
 
-  // ---------------------------------------------------------------- Interactive demo (simulation, no wallet)
+  // ---------------------------------------------------------------- Interactive demo (real Aevum transactions via the shared demo wallet; no wallet needed)
   app.get('/v1/playground/presets', async () => ({ presets: Object.entries(PRESETS).map(([id, p]) => ({ id, ...p })), scenarios: SCENARIOS }));
 
-  app.post('/v1/playground/run', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+  app.post('/v1/playground/run', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req) => {
     const b = parse(
       z.object({
         preset: z.enum(Object.keys(PRESETS) as [string, ...string[]]).default('btc_report'),
@@ -104,21 +106,41 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext, orch: 
       if (!svc) throw notFound('Service');
       preset = { task: `Test ${svc.name}`, capability: svc.capabilities[0], input: b.input ?? svc.example_input ?? {} };
     }
+    // Real on-chain run whenever the shared demo wallet can pay; otherwise a clearly labelled simulation, with the reason.
+    const why = await playgroundLiveBlock(agentRow, b.service_id);
+    const simulate = why !== null;
     await applyScenario(ctx, b.scenario);
-    await track(ctx, 'demo_started', { scenario: b.scenario, preset: b.preset });
+    await track(ctx, 'demo_started', { scenario: b.scenario, preset: b.preset, live: !simulate });
     const maxBudget = b.scenario === 'budget_violation' ? '0.01' : b.max_budget;
     const { purchase } = await orch.submit(
       agentRow,
-      { capability: preset.capability, input: preset.input, task: preset.task, service_id: b.service_id, max_budget: maxBudget, optimization: b.optimization, idempotency_key: `play-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, reuse_recent_result: false, wait: false, simulate: true },
-      { simulate: true, source: 'playground' },
+      { capability: preset.capability, input: preset.input, task: preset.task, service_id: b.service_id, max_budget: maxBudget, optimization: b.optimization, idempotency_key: `play-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, reuse_recent_result: false, wait: false, simulate },
+      { simulate, source: 'playground' },
     );
     void orch.execute(purchase.id);
-    return { purchase_id: purchase.id, stream_url: `/v1/playground/runs/${purchase.id}/stream`, simulated: true };
+    return { purchase_id: purchase.id, stream_url: `/v1/playground/runs/${purchase.id}/stream`, simulated: simulate, simulation_reason: why };
   });
+
+  /** Null when the playground can pay for real on Aevum right now, otherwise the reason it runs as a simulation. */
+  const playgroundLiveBlock = async (agentRow: any, serviceId?: string): Promise<string | null> => {
+    if (!(ctx.chain instanceof LiveSettlementChain) || !ctx.cfg.DEMO_OWNER_PRIVATE_KEY) return 'This server has no Aevum settlement configured.';
+    if (!agentRow.mandate_id) return 'The shared demo wallet is still being set up on Aevum. Try again in a minute.';
+    const m = await ctx.chain.getMandate(agentRow.mandate_id as Hex).catch(() => null);
+    if (!m || m.revoked || m.expiresAt * 1000 < Date.now() + 60_000 || m.totalLimit - m.spent < toUnits('0.50')) {
+      return 'The shared demo wallet is renewing its spending authorization on Aevum. Try again in a minute.';
+    }
+    if (serviceId) {
+      const svc = await ctx.db.one<{ payout_address: string }>(`SELECT p.payout_address FROM services s JOIN providers p ON p.id=s.provider_id WHERE s.id=$1 OR s.slug=$1`, [serviceId]);
+      if (!svc || !(await ctx.chain.isMandateRecipientAllowed(agentRow.mandate_id as Hex, svc.payout_address as Address))) {
+        return "The shared demo wallet only pays QCart's demo providers, so tests of other services are simulated.";
+      }
+    }
+    return orch.demoWalletBlock(agentRow);
+  };
 
   const playgroundPurchase = async (id: string) => {
     const p = await ctx.db.one(
-      `SELECT pu.* FROM purchases pu JOIN agents a ON a.id = pu.agent_id WHERE pu.id=$1 AND a.slug='playground-agent' AND pu.mode='simulated'`,
+      `SELECT pu.* FROM purchases pu JOIN agents a ON a.id = pu.agent_id WHERE pu.id=$1 AND a.slug='playground-agent'`,
       [id],
     );
     if (!p) throw notFound('Playground run');

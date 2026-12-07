@@ -50,7 +50,7 @@ export function SetupWizard() {
         ))}
       </ol>
       {loading ? null : !owner ? (
-        <SignIn title="Step 1 · Sign in" description="Sign in with your Aevum wallet (signature only, no transaction), or open the shared demo workspace." />
+        <SignIn title="Step 1 · Sign in" description="Use your own Aevum wallet (you sign and pay with your own test tUSD8), or the shared demo wallet (no wallet needed)." />
       ) : step === 1 ? (
         <StepConnect agents={agents} onDone={async (id, c) => { setAgentId(id); setCred(c); setAgents((await api('/v1/owner/agents')).agents); setStep(2); }} />
       ) : step === 2 && agent ? (

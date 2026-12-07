@@ -104,8 +104,14 @@ export class Orchestrator {
    * testnet gas lasts and one visitor cannot use up everyone's share. Simulations are never limited.
    */
   private async checkDemoWalletQuota(agent: AgentRow) {
+    const reason = await this.demoWalletBlock(agent);
+    if (reason) throw new AppError('RATE_LIMITED', reason, 429);
+  }
+
+  /** Why the shared demo wallet cannot pay for this agent right now, or null when it can. */
+  async demoWalletBlock(agent: AgentRow): Promise<string | null> {
     const o = await this.ctx.db.one<{ is_demo: boolean }>(`SELECT is_demo FROM owners WHERE id=$1`, [agent.owner_id]);
-    if (!o?.is_demo) return;
+    if (!o?.is_demo) return null;
     const cfg = this.ctx.cfg;
     const r = await this.ctx.db.one<{ total: number; mine: number }>(
       `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE agent_id=$2)::int AS mine
@@ -113,11 +119,12 @@ export class Orchestrator {
       [agent.owner_id, agent.id],
     );
     const simulate = 'Run it as a simulation (simulate: true) to see the same flow without an on-chain payment.';
-    if (Number(r?.mine ?? 0) >= cfg.DEMO_WALLET_PURCHASES_PER_AGENT_PER_DAY) {
-      throw new AppError('RATE_LIMITED', `This agent has made ${cfg.DEMO_WALLET_PURCHASES_PER_AGENT_PER_DAY} on-chain purchases with the shared demo wallet today. ${simulate}`, 429);
+    const perAgent = (agent as any).slug === 'playground-agent' ? cfg.DEMO_PLAYGROUND_LIVE_PER_DAY : cfg.DEMO_WALLET_PURCHASES_PER_AGENT_PER_DAY;
+    if (Number(r?.mine ?? 0) >= perAgent) {
+      return `This agent has made ${perAgent} on-chain purchases with the shared demo wallet today. ${simulate}`;
     }
     if (Number(r?.total ?? 0) >= cfg.DEMO_WALLET_PURCHASES_PER_DAY) {
-      throw new AppError('RATE_LIMITED', `The shared demo wallet has reached today's on-chain purchase limit. ${simulate}`, 429);
+      return `The shared demo wallet has reached today's on-chain purchase limit. ${simulate}`;
     }
     const chain = this.ctx.chain;
     if (chain instanceof LiveSettlementChain && cfg.DEMO_OWNER_PRIVATE_KEY) {
@@ -125,13 +132,12 @@ export class Orchestrator {
         chain.nativeBalance(chain.relayer.address).catch(() => null),
         chain.tokenBalance(privateKeyToAccount(cfg.DEMO_OWNER_PRIVATE_KEY as Hex).address).catch(() => null),
       ]);
-      if (gas !== null && gas < parseEther(cfg.DEMO_GAS_RESERVE)) {
-        throw new AppError('RATE_LIMITED', `The shared demo wallet is out of test gas for now. ${simulate}`, 429);
-      }
+      if (gas !== null && gas < parseEther(cfg.DEMO_GAS_RESERVE)) return `The shared demo wallet is out of test gas for now. ${simulate}`;
       if (funds !== null && funds < toUnits('0.50')) {
-        throw new AppError('RATE_LIMITED', `The shared demo wallet is refilling: demo earnings return to it every minute. Try again in a minute, or ${simulate.charAt(0).toLowerCase()}${simulate.slice(1)}`, 429);
+        return `The shared demo wallet is refilling: demo earnings return to it every few seconds. Try again in a minute, or ${simulate.charAt(0).toLowerCase()}${simulate.slice(1)}`;
       }
     }
+    return null;
   }
 
   /** Runs (or joins) execution; resolves when the purchase reaches a terminal or waiting state, or on timeout. */

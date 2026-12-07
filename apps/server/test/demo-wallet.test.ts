@@ -178,6 +178,29 @@ describe('shared demo wallet', () => {
     expect(await ensureDemoMandate(h.ctx, h.demo.researchId)).toBe(next); // healthy: left alone
   });
 
+  it('the public demo makes a real on-chain purchase paid by the shared demo wallet (no wallet needed)', async () => {
+    await ensureDemoMandate(h.ctx, h.demo.playgroundId);
+    const pg = await h.ctx.db.one(`SELECT mandate_id FROM agents WHERE id=$1`, [h.demo.playgroundId]);
+    expect((await chain().getMandate(pg.mandate_id))!.restrictRecipients).toBe(true);
+    const start = await api(h, 'POST', '/v1/playground/run', { body: { preset: 'btc_report' } });
+    expect(start.status).toBe(200);
+    expect(start.body.simulated).toBe(false);
+    let view: any;
+    for (let i = 0; i < 100; i++) {
+      view = (await api(h, 'GET', `/v1/playground/runs/${start.body.purchase_id}`)).body;
+      if (['completed', 'blocked', 'failed'].includes(view.status) && view.payment.state !== 'releasing') break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    expect(view.status).toBe('completed');
+    expect(view.mode).toBe('live');
+    expect(view.simulated).toBe(false);
+    const kinds = view.payment.transactions.map((t: any) => t.kind);
+    expect(kinds).toContain('lock');
+    expect(kinds).toContain('release');
+    const payee = (await h.ctx.db.one(`SELECT p.payout_address FROM providers p JOIN services s ON s.provider_id=p.id WHERE s.id=$1`, [view.selected_provider.service_id])).payout_address;
+    expect((await demoPayees(h.ctx)).map((x) => x.address.toLowerCase())).toContain(payee.toLowerCase());
+  });
+
   it('unrestricted authorizations signed earlier by the demo wallet are revoked at start-up', async () => {
     const agent = await h.ctx.db.one(`SELECT session_key_address FROM agents WHERE id=$1`, [h.demo.playgroundId]);
     const actions = new OwnerActions(h.ctx.cfg, chain(), ANVIL_KEYS.owner);

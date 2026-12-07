@@ -35,13 +35,17 @@ async def main():
         ctx = await b.new_context(viewport={"width": 1440, "height": 1000}); page = await ctx.new_page()
         await page.goto(BASE + "/playground", wait_until="networkidle")
         await page.get_by_role("button", name="Run demo").click()
-        await page.wait_for_selector("text=Connect Your Agent", timeout=30000)
-        check("playground simulation completes and labels payment as simulated", await page.locator("text=Simulated payment").count() > 0)
+        await page.wait_for_selector("text=What you’re watching", timeout=10000)
+        await page.wait_for_selector("text=Step 1 of 5", timeout=10000)
+        check("playground explains what is happening and paces the steps", True)
+        await page.wait_for_selector("text=What happened", timeout=90000)
+        check("playground run completes with a real on-chain payment", await page.locator("text=Real payment").count() > 0)
+        check("playground gives a plain-language summary", await page.locator("text=Your agent got").count() > 0)
         await page.get_by_role("tab", name="Decision").click()
         check("playground shows rejected provider with reasons", await page.locator("text=Rejected before payment").count() > 0)
 
         await page.goto(BASE + "/provider/setup", wait_until="networkidle")
-        await page.get_by_role("button", name="Open the demo workspace").click(); await page.wait_for_timeout(1200)
+        await page.get_by_role("button", name="Use the shared demo wallet").click(); await page.wait_for_timeout(1200)
         name = f"UI Test Sentiment {int(time.time())}"
         await page.fill("#pn", "UI Test Labs"); await page.fill("#sn", name)
         await page.fill("#ds", "Sentiment scoring created by the UI end-to-end test.")
@@ -79,6 +83,52 @@ async def main():
         await page.get_by_role("link", name="View execution").click()
         await page.wait_for_selector("text=Transaction receipt", timeout=30000)
         check("live execution page shows the receipt", True)
+
+        # ---- Own wallet: a visitor switches from the shared demo wallet to their own and does everything themselves.
+        # A stand-in browser wallet (EIP-1193) backed by an unlocked local test account replaces MetaMask.
+        acct = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        net = await page.evaluate("fetch('/api/v1/network').then(r=>r.json())")
+        rpc = net["rpcUrl"]
+        if net.get("live") and ("127.0.0.1" in rpc or "localhost" in rpc):
+            import json as _json, urllib.request as _u
+            def anvil(method, params):
+                req = _u.Request(rpc, data=_json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(), headers={"content-type": "application/json"})
+                return _json.loads(_u.urlopen(req).read())["result"]
+            mint = "0x40c10f19" + acct[2:].lower().rjust(64, "0") + hex(10_000_000)[2:].rjust(64, "0")
+            anvil("eth_sendTransaction", [{"from": acct, "to": net["token"]["address"], "data": mint}])
+            shim = """(() => { const RPC = '%s', ACCOUNT = '%s'; let id = 0;
+              const rpc = async (method, params) => { const r = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params: params || [] }) }); const j = await r.json(); if (j.error) { const e = new Error(j.error.message); e.code = j.error.code; throw e; } return j.result; };
+              window.ethereum = { isMetaMask: true, on() {}, removeListener() {}, request: async ({ method, params }) => {
+                if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [ACCOUNT];
+                if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return null;
+                return rpc(method, params); } }; })();""" % (rpc, acct)
+            ctx2 = await b.new_context(viewport={"width": 1440, "height": 1000}); await ctx2.add_init_script(shim); page = await ctx2.new_page()
+            await page.goto(BASE + "/app", wait_until="networkidle")
+            await page.get_by_role("button", name="Use the shared demo wallet").click()
+            await page.wait_for_selector("text=Shared demo wallet", timeout=15000)
+            check("dashboard says the shared demo wallet is in use", True)
+            await page.get_by_role("button", name="Use my own wallet").click()
+            await page.wait_for_selector("text=Your wallet", timeout=15000)
+            me = await page.evaluate("fetch('/api/v1/auth/me').then(r=>r.json())")
+            check("dashboard switches to the visitor's own wallet", me["owner"]["wallet_address"].lower() == acct.lower() and not me["owner"]["is_demo"])
+            await page.goto(BASE + "/setup", wait_until="networkidle")
+            await page.fill("#n", f"Own Wallet Agent {int(time.time())}")
+            await page.get_by_role("button", name="Generate credentials").click()
+            await page.wait_for_selector("text=is connected", timeout=15000)
+            await page.get_by_role("button", name="Test connection").click(); await page.wait_for_selector("text=Connection OK")
+            await page.get_by_role("button", name="Continue").click()
+            await page.get_by_role("button", name="Save rules").click(); await page.wait_for_selector("text=In plain language")
+            await page.get_by_role("button", name="Approve tUSD8 & create mandate").click()
+            await page.wait_for_selector("text=Spending authorized on-chain", timeout=120000)
+            check("own wallet approves tUSD8 and creates the mandate itself", True)
+            await page.get_by_role("button", name="Continue").first.click()
+            await page.get_by_role("button", name="Run first purchase").click()
+            await page.wait_for_selector("text=Activated", timeout=180000)
+            buys = await page.evaluate("fetch('/api/v1/owner/purchases').then(r=>r.json())")
+            first = (buys.get("purchases") or buys.get("items") or [{}])[0]
+            check("own wallet's first purchase is a real on-chain payment", first.get("mode") == "live" and first.get("status") == "completed")
+            await ctx2.close()
+
         await b.close()
     failed = [r for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)}/{len(results)} UI checks passed")

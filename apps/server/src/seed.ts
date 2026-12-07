@@ -225,11 +225,12 @@ export async function seedDemo(ctx: AppContext) {
   }
   let playground = await ctx.db.one(`SELECT * FROM agents WHERE owner_id=$1 AND slug='playground-agent'`, [owner.id]);
   if (!playground) {
-    const out = await createAgent(ctx, owner.id, { name: 'Playground agent', description: 'Runs public interactive demos in simulation mode only.', integration_type: 'rest' });
+    const out = await createAgent(ctx, owner.id, { name: 'Playground agent', description: 'Runs the public interactive demo: real Aevum purchases paid by the shared demo wallet (demo providers only).', integration_type: 'rest' });
     await ctx.db.query(`UPDATE agents SET slug='playground-agent' WHERE id=$1`, [out.agent.id]);
     await updatePolicy(ctx, owner.id, out.agent.id, { total_budget: '100000', daily_limit: '100000', per_request_limit: '5.00', per_tx_limit: '5.00', review_risk_above: 64 });
     playground = await getAgentRow(ctx, out.agent.id);
   }
+  await ctx.db.query(`UPDATE agents SET description=$2 WHERE id=$1 AND description LIKE '%simulation mode only%'`, [playground.id, 'Runs the public interactive demo: real Aevum purchases paid by the shared demo wallet (demo providers only).']);
   return { owner, research, playground };
 }
 
@@ -314,6 +315,6 @@ export async function ensureDemoMandate(ctx: AppContext, agentId: string) {
     `UPDATE policies SET per_tx_limit_units=LEAST(per_tx_limit_units,$2), per_request_limit_units=LEAST(per_request_limit_units,$2), updated_at=now() WHERE agent_id=$1`,
     [agentId, lim.perTxUnits.toString()],
   );
-  ctx.log.info(`Demo research-agent mandate ${mandateId} created: ${fromUnits(lim.totalUnits)} tUSD8, ${payees.length} demo payees only (tx ${hash})`);
+  ctx.log.info(`Demo agent ${agent.name}: mandate ${mandateId} created: ${fromUnits(lim.totalUnits)} tUSD8, ${payees.length} demo payees only (tx ${hash})`);
   return mandateId;
 }

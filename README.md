@@ -12,7 +12,7 @@ Agents discover, evaluate, buy and use digital services on their own,<br />insid
 
 [![Aevum Testnet](https://img.shields.io/badge/QDay%20Aevum-Testnet%2044005-7c3aed)](https://explorer-test.qday.info)
 [![Contract verified](https://img.shields.io/badge/contract-verified-1ea25c)](https://explorer-test.qday.info/address/0xC2DFC76F39FDAe94c599DDb55840EB27F6c50184)
-[![Tests](https://img.shields.io/badge/tests-113%20passing-1ea25c)](docs/TESTING.md)
+[![Tests](https://img.shields.io/badge/tests-120%20passing-1ea25c)](docs/TESTING.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0b1220)](LICENSE)
 
 **[▶ Demo video](https://youtu.be/qpopih8hNZY)** ·
@@ -133,7 +133,7 @@ npm run demo:local
 ```bash
 cp .env.example .env
 # RELAYER_PRIVATE_KEY      a testnet wallet with a little tQDAY (https://faucet.qday.info)
-# DEMO_OWNER_PRIVATE_KEY   a testnet wallet with tUSD8 + a little tQDAY (demo workspace owner)
+# DEMO_OWNER_PRIVATE_KEY   a testnet wallet with tUSD8 + a little tQDAY (the shared demo wallet)
 # MASTER_ENCRYPTION_KEY / QUOTE_SIGNING_SECRET   random 32-byte hex values
 npm install
 cd contracts && npm install && forge build && cd ..
@@ -151,8 +151,9 @@ docker compose up -d --build  # PostgreSQL, demo providers, API server, web app,
 Putting it on your own server with a domain and HTTPS takes about 15 minutes: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ### Try it
-- **Interactive demo (no wallet):** http://localhost:3000/playground. Real engines and provider APIs with a clearly labelled simulated payment. Scenarios: provider down, timeout after payment, invalid output, malicious provider instructions, budget violation.
-- **Demo workspace:** "Open the demo workspace" in the dashboard; its research agent holds an on-chain mandate.
+- **Interactive demo (no wallet):** http://localhost:3000/playground. Every run is a real purchase on the chain, paid in tUSD8 by the shared demo wallet, shown one step at a time with a plain-language summary and the transaction links. Scenarios: provider down, timeout after payment, invalid output, malicious provider instructions, budget violation. If the shared wallet can't pay at that moment (daily cap reached, refilling), the run is a clearly labelled simulation.
+- **Your own wallet:** "Sign in with my wallet" (or "Use my own wallet" in the dashboard), then Setup: you approve tUSD8 and sign the spending mandate in your wallet, and your agent pays with your own test tUSD8.
+- **Shared demo wallet:** "Use the shared demo wallet" in the dashboard. Its authorizations can only pay QCart's demo providers, whose earnings flow back to it, so the public demo can't be drained ([details](docs/DEPLOY.md#9-keep-the-demo-funded)).
 - **External agents:**
   ```bash
   npm run agent:ts -- "Write a market brief on BTC and ETH"
@@ -170,7 +171,7 @@ Putting it on your own server with a domain and HTTPS takes about 15 minutes: [d
 |---|---|
 | Smart contract (Foundry) | **30 / 30** passing |
 | Server: unit · end-to-end on a live chain · integrations (TS agent, Python agent, MCP) | **21 + 28 + 3 = 52 / 52** passing |
-| Browser end-to-end (Playwright) | **23 / 23** checks passing |
+| Browser end-to-end (Playwright) | **29 / 29** checks passing |
 | Aevum Testnet evidence run | **14 / 14** transactions as expected |
 
 What each suite covers is in [docs/TESTING.md](docs/TESTING.md). Run them with `npm test` and `python tests/ui/ui_e2e.py`.

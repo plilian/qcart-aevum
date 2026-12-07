@@ -2,15 +2,15 @@
 
 ## Before the call (10 minutes)
 1. `.env` configured for Aevum Testnet (see README Option B), contracts deployed, `SETTLEMENT_ADDRESS` set.
-2. Demo owner wallet holds **≥ 1 tUSD8** and **≥ 0.1 tQDAY**; relayer holds **≥ 0.05 tQDAY** (a purchase lock costs about 0.0004 tQDAY in gas). One QDay Discord `/faucet` drip (1 tQDAY + 5 tUSD8) covers both after the evidence run's gas top-up; the web faucet is https://faucet.qday.info.
-3. `npm run dev`, then open http://localhost:3000. Server logs should show `Demo services published: 6` and `Demo research-agent mandate … created`.
-4. Open the dashboard → **Open the demo workspace**, and keep these tabs ready: `/playground`, `/app`, `/provider/setup`, a terminal for the agent, and the QDay explorer.
+2. Demo owner wallet holds **≥ 1 tUSD8** and **≥ 0.1 tQDAY**; relayer holds **≥ 0.05 tQDAY** (a purchase costs about 0.0006 tQDAY in gas). The demo wallet's tUSD8 is not used up: the demo providers' earnings flow back to it automatically.
+3. `npm run dev`, then open http://localhost:3000. Server logs should show `Demo services published: 6` and `Demo agent … mandate … created` (twice: research agent and public demo).
+4. Open the dashboard → **Use the shared demo wallet** (or **Sign in with my wallet**), and keep these tabs ready: `/playground`, `/app`, `/provider/setup`, a terminal for the agent, and the QDay explorer.
 5. Optional rehearsal: run `python tests/ui/ui_e2e.py` against the stack.
 
 ## Scenarios
 | | What to show | Where |
 |---|---|---|
-| A | Provider joins: connect an existing API → test → price → verify payout (signature; registered on-chain) → publish → discoverable | `/provider/setup` (pick "Generate a demo payout wallet" in the demo workspace, or sign with MetaMask) |
+| A | Provider joins: connect an existing API → test → price → verify payout (signature; registered on-chain) → publish → discoverable | `/provider/setup` (pick "Generate a demo payout wallet" in the shared demo wallet, or sign with MetaMask) |
 | B | External agent buys autonomously: 3 providers discovered, cheap privacy-violating one rejected, best eligible selected, **real tUSD8 escrow on Aevum**, result delivered, agent continues, receipt with explorer link | terminal: `npm run agent:ts -- "Write a market brief on BTC and ETH"` → `/app/purchases/:id` |
 | C | Recovery: timeout after payment → redelivery with the same proof, no second charge; malicious output → quarantine, **on-chain refund**, fallback provider | `/playground` scenario selector (simulation), or live: `POST /control` on the providers app, then rerun the agent |
 | D | Security: over-budget request blocked before payment; owner revokes → contract refuses further settlement | `/app/policies` (lower per-purchase cap) → agent run blocked; `/app/agents/:id` → **Revoke** → agent call rejected; explorer shows `MandateIsRevoked` |
@@ -46,5 +46,5 @@ Lower the per-purchase cap to 0.20 in Spending Policies → rerun the agent → 
 
 ## Fallbacks if something fails live
 - **RPC slow:** the purchase page keeps polling; payment status is reconciled on-chain automatically. Show an earlier purchase's receipt meanwhile.
-- **No funds left:** switch the playground to simulation. Every run is labelled "Simulated payment".
-- **Wallet popup issues:** use the demo workspace; the server signs owner transactions with the demo owner key.
+- **Shared wallet can't pay right now:** the playground automatically runs a labelled simulation and says why (daily cap, refilling, gas).
+- **Wallet popup issues:** use the shared demo wallet; the server signs its owner transactions with the demo owner key.

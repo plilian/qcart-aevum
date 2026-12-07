@@ -46,7 +46,7 @@ flowchart TB
 | Config | `config.ts` | Zod-validated environment. Only chain 44005 (and 31337 for local dev) is accepted. |
 | DB | `db/` | Postgres (`pg`) or PGlite behind one interface; idempotent `schema.sql` |
 | Aevum integration | `chain/chain.ts` | viem clients, EIP-712 signing, lock/release/refund, receipts, escrow and mandate reads, revert decoding. `SimulatedSettlementChain` is used only for labelled simulations. |
-| Owner actions | `chain/owner-actions.ts` | Owner transactions signed server-side **only** for the demo workspace and tests |
+| Owner actions | `chain/owner-actions.ts` | Owner transactions signed server-side **only** for the shared demo wallet and tests |
 | Registries | `registry/*` | Owners (wallet sign-in), agents + session keys, scoped credentials, policies, providers, services |
 | Provider Adapter | `adapter/*` | 402 quotes, payment verification, proof binding, upstream calls, response mapping and validation |
 | Intent Engine | `engine/intent.ts` | Structured requests pass through. Free text uses a deterministic parser first, then the optional LLM with strict schema validation. |

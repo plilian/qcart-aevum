@@ -125,7 +125,7 @@ curl -s https://qcart.example.com/api/v1/network | head -c 200    # Aevum Testne
 Then open `https://qcart.example.com` in a browser:
 
 1. The padlock shows a valid certificate.
-2. **Try Interactive Demo** opens the demo workspace.
+2. **Try demo** (top bar) runs a real purchase on Aevum Testnet with the shared demo wallet; the summary links to both transactions on the QDay explorer.
 3. **Setup** → create the agent's spending rules on-chain → run the first purchase. The receipt links to the transactions on the QDay explorer.
 
 ## 8. Day-to-day commands
@@ -151,9 +151,10 @@ Containers restart automatically after a crash or a server reboot.
 
 The public demo is built to run on one faucet drip:
 
-- **It can't be drained.** Every spending authorization the demo wallet signs carries an on-chain recipient list: QCart's own demo providers only. The contract refuses to pay anyone else, including providers that visitors register. Each visitor's authorization is capped (`DEMO_WALLET_MAX_TOTAL`, `DEMO_WALLET_MAX_PER_TX`, at most 24 hours), and the demo wallet signs at most `DEMO_WALLET_AUTHORIZATIONS_PER_DAY` of them and pays for at most `DEMO_WALLET_PURCHASES_PER_DAY` on-chain purchases a day. Simulated purchases are not limited.
+- **It can't be drained.** Every spending authorization the demo wallet signs carries an on-chain recipient list: QCart's own demo providers only. The contract refuses to pay anyone else, including providers that visitors register. Each visitor's authorization is capped (`DEMO_WALLET_MAX_TOTAL`, `DEMO_WALLET_MAX_PER_TX`, at most 24 hours), and the demo wallet signs at most `DEMO_WALLET_AUTHORIZATIONS_PER_DAY` of them (5 per visitor) and pays for at most `DEMO_WALLET_PURCHASES_PER_DAY` on-chain purchases a day (`DEMO_WALLET_PURCHASES_PER_AGENT_PER_DAY` per agent). Simulated purchases are not limited.
 - **The tUSD8 goes round.** The demo providers' payout keys derive from `DEMO_SEED_SECRET`, so every `DEMO_RECYCLE_INTERVAL_SEC` the server sends their earnings back to the demo wallet (the relayer tops up their gas first). Each return is in the audit log as `demo.earnings_recycled`.
-- **Older unrestricted authorizations are revoked** at start-up, and the seeded research agent's authorization (at most 5 tUSD8, 7 days) renews itself when it runs low.
+- **Older unrestricted authorizations are revoked** at start-up, and the authorizations of the seeded research agent and of the public demo (at most 5 tUSD8, 7 days each) renew themselves when they run low.
+- **The public demo pays for real.** Every run on `/playground` is an on-chain purchase by the shared demo wallet (`DEMO_PLAYGROUND_LIVE_PER_DAY` a day, 10 runs per visitor per 10 minutes). When it can't pay at that moment, the run is a labelled simulation that says why.
 
 Only gas is really spent. Check the balances on the explorer (`https://explorer-test.qday.info/address/<wallet>`); the server log warns when the demo wallet drops under 1 tUSD8. Visitors who have their own test tokens can sign with their own wallet in the setup wizard instead.
 
@@ -163,7 +164,7 @@ Only gas is really spent. Check the balances on the explorer (`https://explorer-
 |---|---|
 | Browser shows a certificate error | DNS doesn't point at the server yet, or ports 80/443 are closed. Check `nslookup`, `ufw status` and `docker compose logs caddy`, then `docker compose restart caddy`. |
 | `502 Bad Gateway` right after start | The web app is still starting. Wait 30 seconds; check `docker compose ps`. |
-| Sign-in or demo workspace doesn't stick | The site must be opened over `https://`. Session cookies are HTTPS-only in production. |
+| Sign-in or the shared demo wallet doesn't stick | The site must be opened over `https://`. Session cookies are HTTPS-only in production. |
 | Purchases fail with balance or allowance errors | The demo owner wallet is out of tUSD8. Top it up (step 9). |
 | Transactions fail or time out | The relayer is out of tQDAY, or the RPC is unreachable (step 5). |
 | "cannot reach Docker Hub" | Some networks block Docker Hub. The install script then uses images already on the server, the mirror Docker is configured with, or a public mirror (pulled by name and tagged; Docker's settings are not changed). If none works, ask your host for a mirror and run `QCART_REGISTRY_MIRROR=<host> bash /root/qcart-upload/run.sh <domain> /root/qcart-upload`. The npm registry has the same fallback (`QCART_NPM_REGISTRY=<https://mirror>`). |

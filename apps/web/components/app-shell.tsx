@@ -2,9 +2,9 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { Activity, Bot, LayoutDashboard, LogOut, Menu, Receipt, Settings, ShieldCheck, Store, Layers, PlusCircle, Rocket, X, ArrowLeftRight } from 'lucide-react';
+import { Activity, Bot, LayoutDashboard, Menu, Receipt, Settings, ShieldCheck, Store, Layers, PlusCircle, Rocket, X, ArrowLeftRight } from 'lucide-react';
 import { Logo, NetworkPill } from './brand';
-import { SessionProvider, SignIn, useSession } from './session';
+import { AccountBar, SessionProvider, SignIn, useSession } from './session';
 import { Badge, cx } from './ui';
 
 const BUYER = [
@@ -32,7 +32,7 @@ export function AppShell({ children, area }: { children: ReactNode; area: 'buyer
 
 function Shell({ children, area }: { children: ReactNode; area: 'buyer' | 'provider' }) {
   const path = usePathname();
-  const { owner, loading, signOut, network } = useSession();
+  const { owner, loading, network } = useSession();
   const [open, setOpen] = useState(false);
   const nav = area === 'buyer' ? BUYER : PROVIDER;
   const sidebar = (
@@ -72,13 +72,7 @@ function Shell({ children, area }: { children: ReactNode; area: 'buyer' | 'provi
             <NetworkPill label={network ? (network.chainId === 44005 ? 'Aevum Testnet' : `Local chain ${network.chainId}`) : 'Aevum Testnet'} />
             {network && !network.live && <Badge tone="violet">Simulation server</Badge>}
           </div>
-          {owner && (
-            <div className="flex items-center gap-3 text-sm">
-              {owner.is_demo && <Badge tone="amber">Demo workspace</Badge>}
-              <span className="hidden font-mono text-xs text-muted sm:inline">{owner.wallet_address.slice(0, 6)}…{owner.wallet_address.slice(-4)}</span>
-              <button onClick={signOut} className="inline-flex items-center gap-1 text-muted hover:text-ink" aria-label="Sign out"><LogOut className="size-4" /></button>
-            </div>
-          )}
+          <AccountBar />
         </header>
         <main className="mx-auto max-w-6xl px-5 py-8">
           {loading ? <div className="h-40" /> : owner ? children : <div className="py-10"><SignIn /></div>}

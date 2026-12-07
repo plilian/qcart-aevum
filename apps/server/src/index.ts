@@ -34,9 +34,12 @@ async function main() {
       }
       if (ctx.chain && cfg.DEMO_OWNER_PRIVATE_KEY) {
         await revokeUnrestrictedDemoMandates(ctx).catch((e) => app.log.warn({ err: e }, 'unrestricted demo mandates not revoked'));
-        await ensureDemoMandate(ctx, seeded.research.id).catch((e) => app.log.warn({ err: e }, 'demo mandate not created'));
-        // Every round: return demo earnings to the demo wallet, then renew the research agent's mandate if it ran low.
-        startDemoRecycler(ctx, () => ensureDemoMandate(ctx, seeded.research.id).then(() => undefined));
+        const demoAgents = [seeded.research.id, seeded.playground.id];
+        for (const id of demoAgents) await ensureDemoMandate(ctx, id).catch((e) => app.log.warn({ err: e }, 'demo mandate not created'));
+        // Every round: return demo earnings to the demo wallet, then renew the demo agents' mandates if they ran low.
+        startDemoRecycler(ctx, async () => {
+          for (const id of demoAgents) await ensureDemoMandate(ctx, id);
+        });
       }
     })();
   }

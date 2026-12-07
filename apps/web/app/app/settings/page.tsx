@@ -18,7 +18,7 @@ export default function SettingsPage() {
       <PageTitle title="Settings" description="Wallet, network and privacy." />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Wallet" description={owner?.is_demo ? 'Shared demo workspace wallet (testnet only)' : 'Your owner wallet. QCart never holds its key.'} />
+          <CardHeader title="Wallet" description={owner?.is_demo ? 'Shared demo wallet (testnet only). Use “Use my own wallet” at the top to switch to your own.' : 'Your owner wallet. QCart never holds its key.'} />
           <div className="px-5 py-2">
             <KV items={[
               ['Address', <span key="a" className="font-mono text-xs">{owner?.wallet_address}</span>],

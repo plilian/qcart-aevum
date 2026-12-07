@@ -58,6 +58,14 @@ export async function ensureNetwork(n: NetworkInfo) {
   }
 }
 
+/** The wallet must have the signed-in account selected, or it refuses the transaction with an unclear error. */
+async function ensureAccount(expected: Address) {
+  const accounts: string[] = await window.ethereum.request({ method: 'eth_requestAccounts' });
+  if (accounts[0]?.toLowerCase() !== expected.toLowerCase()) {
+    throw new Error(`Your wallet has ${accounts[0] ? `${accounts[0].slice(0, 6)}…${accounts[0].slice(-4)}` : 'no account'} selected, but you signed in as ${expected.slice(0, 6)}…${expected.slice(-4)}. Switch to that account in your wallet and try again.`);
+  }
+}
+
 function clients(n: NetworkInfo, account: Address) {
   const chain = chainOf(n);
   return {
@@ -85,6 +93,7 @@ export async function authorizeSpending(
   onStep: (s: string) => void,
 ) {
   if (!n.settlementAddress) throw new Error('Settlement contract is not configured on this server');
+  await ensureAccount(account);
   await ensureNetwork(n);
   const { wallet, pub, chain } = clients(n, account);
   const settlement = n.settlementAddress as Address;
@@ -114,6 +123,7 @@ export async function authorizeSpending(
 }
 
 export async function revokeMandate(n: NetworkInfo, account: Address, mandateId: Hex) {
+  await ensureAccount(account);
   await ensureNetwork(n);
   const { wallet, pub, chain } = clients(n, account);
   const hash = await wallet.writeContract({ address: n.settlementAddress as Address, abi: settlementAbi, functionName: 'revokeMandate', args: [mandateId], chain, account });

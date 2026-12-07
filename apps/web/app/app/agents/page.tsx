@@ -36,7 +36,7 @@ export default function AgentsPage() {
               <tbody>
                 {(agents ?? []).map((a) => (
                   <tr key={a.id} className="border-b border-line last:border-0">
-                    <td className="px-4 py-3"><Link href={`/app/agents/${a.id}`} className="font-semibold hover:underline">{a.name}</Link>{a.slug === 'playground-agent' && <div className="text-xs text-muted">public demo, simulation only</div>}</td>
+                    <td className="px-4 py-3"><Link href={`/app/agents/${a.id}`} className="font-semibold hover:underline">{a.name}</Link>{a.slug === 'playground-agent' && <div className="text-xs text-muted">public demo, real Aevum payments by the shared demo wallet</div>}</td>
                     <td className="px-4 py-3"><StatusBadge status={a.status} /></td>
                     <td className="px-4 py-3"><Badge>{a.integration_type.toUpperCase()}</Badge></td>
                     <td className="w-40 px-4 py-3"><div className="text-xs text-muted">{a.usage.used} used</div><Progress value={Number(a.usage.used)} max={Number(a.usage.authorized)} /></td>

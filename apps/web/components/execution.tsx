@@ -72,12 +72,28 @@ function stepDetail(p: any, id: string): string | null {
   return null;
 }
 
-export function StepTracker({ p, compact }: { p: any; compact?: boolean }) {
+/** Real state of every step, in order (used to pace the demo without ever running ahead of the purchase). */
+export function stepStates(p: any) {
+  return STEPS.map((s) => stepState(p, s.id));
+}
+export const STEP_COUNT = STEPS.length;
+
+/** `revealed` (demo pacing): steps after it are shown as not started yet, the step at it as in progress. */
+export function StepTracker({ p, compact, revealed }: { p: any; compact?: boolean; revealed?: number }) {
   return (
     <ol className={cx('space-y-1', compact && 'space-y-0.5')}>
-      {STEPS.map((s) => {
-        const st = stepState(p, s.id);
-        const detail = stepDetail(p, s.id);
+      {STEPS.map((s, i) => {
+        let st = stepState(p, s.id);
+        let detail = stepDetail(p, s.id);
+        if (revealed !== undefined && i >= revealed) {
+          if (i > revealed) {
+            st = 'pending';
+            detail = null;
+          } else if (st === 'done' || st === 'failed') {
+            st = 'active';
+            detail = null;
+          }
+        }
         return (
           <li key={s.id} className="flex items-start gap-3 rounded-xl px-2 py-2">
             {st === 'done' && <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-brand-500" />}

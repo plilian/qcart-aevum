@@ -101,8 +101,8 @@ The **Provider Adapter** turns an existing HTTP API into a tUSD8-paid service th
 
 ## Try it in 2 minutes
 
-1. Open **[qcart.parhamlilian.com/playground](https://qcart.parhamlilian.com/playground)**. No wallet needed: run a purchase and switch on failure scenarios (provider down, timeout after payment, invalid output, malicious instructions, budget violation) to watch QCart recover.
-2. Open **[Setup](https://qcart.parhamlilian.com/setup)**: create an agent, set its spending rules on-chain, and run a first real purchase on Aevum Testnet.
+1. Open **[qcart.parhamlilian.com/playground](https://qcart.parhamlilian.com/playground)** (or **Try demo** in the top bar). No wallet needed: every run is a **real tUSD8 purchase on Aevum Testnet** paid by QCart's shared demo wallet. Watch each step, read the plain-language summary, and open both transactions on the explorer. Switch on failure scenarios (provider down, timeout after payment, invalid output, malicious instructions, budget violation) to watch QCart recover.
+2. Open **[Setup](https://qcart.parhamlilian.com/setup)**: sign in with **your own wallet** (you approve and pay with your own test tUSD8) or use the **shared demo wallet**, create an agent, set its spending rules on-chain, and run its first real purchase.
 3. Open the receipt and follow its links to the **QDay explorer**.
 
 Prefer to run it yourself? `npm run demo:local` starts the whole stack with a local chain, and `docker compose up -d --build` runs it on a server ([deploy guide](https://github.com/plilian/qcart-aevum/blob/main/docs/DEPLOY.md)).
@@ -114,10 +114,10 @@ Prefer to run it yourself? `npm run demo:local` starts the whole stack with a lo
 - **Contract:** Solidity 0.8.28 with OpenZeppelin 5 (EIP712, ECDSA, SafeERC20, Ownable2Step, Pausable, ReentrancyGuard).
 - **Engine:** Fastify and TypeScript. A persistent purchase state machine with deterministic purchase ids, reconciliation before any repayment (never double-pays), atomic budget reservations, idempotency keys, SSRF protection and schema-validated I/O.
 - **App:** Next.js public site, interactive demo, 3-step agent setup with wallet sign-in, live execution view, receipts, policies, and a provider portal.
-- **113 automated tests, all passing:**
+- **120 automated tests, all passing:**
   - 30 contract tests
-  - 60 server tests: unit, end-to-end on a live chain (including the shared demo wallet protections), and integration with the TypeScript agent, the Python agent and MCP
-  - 23 browser tests
+  - 61 server tests: unit, end-to-end on a live chain (including the shared demo wallet protections), and integration with the TypeScript agent, the Python agent and MCP
+  - 29 browser tests, including the own-wallet path
 - **Docs:** [architecture](https://github.com/plilian/qcart-aevum/blob/main/docs/ARCHITECTURE.md), [API](https://github.com/plilian/qcart-aevum/blob/main/docs/API.md), [smart contracts](https://github.com/plilian/qcart-aevum/blob/main/docs/SMART_CONTRACTS.md), [security](https://github.com/plilian/qcart-aevum/blob/main/docs/SECURITY.md), [testing](https://github.com/plilian/qcart-aevum/blob/main/docs/TESTING.md), [deployments](https://github.com/plilian/qcart-aevum/blob/main/docs/DEPLOYMENTS.md), [roadmap](https://github.com/plilian/qcart-aevum/blob/main/docs/ROADMAP.md).
 
 ## How QCart meets the judging criteria
@@ -126,7 +126,7 @@ Prefer to run it yourself? `npm run demo:local` starts the whole stack with a lo
 |---|---|
 | **Innovation** | Two-key mandates with escrow for agents. Risk-aware autonomous selection where price never overrides policy. An HTTP 402 adapter bound to on-chain proof. Malicious-output quarantine with on-chain refund. |
 | **UX & presentation** | A 5-second value proposition on the home page, a playground with no wallet, 3 steps to activation, and plain-language decisions on every purchase. |
-| **Technical quality & integration** | Real tUSD8 escrow on Aevum, a verified contract, a recoverable state machine, and 113 passing tests. |
+| **Technical quality & integration** | Real tUSD8 escrow on Aevum, a verified contract, a recoverable state machine, and 120 passing tests. |
 | **Real-world utility** | Zero-code API monetization for providers and one-call purchasing for any agent over REST or MCP. |
 | **Safety, trust & controls** | On-chain caps, expiry and revocation; least-privilege keys; encrypted secrets; output quarantine; receipts with hashes. The public demo wallet's authorizations carry an on-chain recipient list, so visitors can't drain it. |
 | **Demo** | The 1-minute video, the live playground with failure switches, and the on-chain evidence run. |

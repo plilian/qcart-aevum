@@ -10,8 +10,8 @@ Every result below was produced by actually running the suites (container: Node 
 | Server unit tests (Vitest) | `npm run test -w apps/server` | **21 / 21 passed** |
 | Server end-to-end on a live local chain (Vitest + Anvil + real contract + real provider APIs) | same | **28 / 28 passed** |
 | External integrations: TypeScript agent, Python agent, MCP stdio | same | **3 / 3 passed** |
-| Shared demo wallet protections on a live local chain | same | **8 / 8 passed** |
-| Browser end-to-end (Playwright + Chrome, desktop + mobile) against `npm run demo:local` | `python tests/ui/ui_e2e.py` | **23 / 23 checks passed** |
+| Shared demo wallet protections and the real public demo on a live local chain | same | **9 / 9 passed** |
+| Browser end-to-end (Playwright + Chrome, desktop + mobile) against `npm run demo:local` | `python tests/ui/ui_e2e.py` | **29 / 29 checks passed** |
 | Production builds | `npm run build -w apps/server && … -w apps/providers && … -w apps/web` (`tsc`, `next build`) | Pass, no type errors |
 | Aevum rehearsal of the signed testnet evidence run (chain id 44005 replica on Anvil, tUSD8 at its real address) | `scripts/testnet-evidence.mjs` + replay | **14 / 14 steps as expected** (11 succeed, 3 revert exactly as designed) |
 
@@ -59,14 +59,15 @@ See [SMART_CONTRACTS.md](SMART_CONTRACTS.md#tests-forge-test--30-passing): manda
 - ✅ provider onboarding (Scenario A) and buyer onboarding > a new owner signs in with a wallet, connects an agent, authorizes spending on-chain and completes a first purchase
 
 ### Playground
-- ✅ playground (simulation mode) > runs without wallet or credentials and is clearly labelled as simulated
+- ✅ playground fallback > runs without wallet or credentials; when the shared wallet cannot pay yet, it is a clearly labelled simulation
 
-## Shared demo wallet (8)
+## Shared demo wallet (9)
 - ✅ the seeded agent's on-chain mandate only pays QCart's demo providers, with capped limits
 - ✅ a visitor's own provider is never paid by the demo wallet, even when it is the cheapest
 - ✅ visitor authorizations are restricted and capped, whatever limits the visitor asks for
 - ✅ demo provider earnings return to the demo wallet (gas topped up by the relayer when needed)
 - ✅ the seeded agent's authorization is renewed when nearly used up, and the old one is revoked
+- ✅ the public demo makes a real on-chain purchase paid by the shared demo wallet (no wallet needed)
 - ✅ unrestricted authorizations signed earlier by the demo wallet are revoked at start-up
 - ✅ on-chain purchases paid by the demo wallet are capped per agent and per day; simulations still run
 - ✅ the relayer and the demo wallet share gas when one runs low
@@ -99,8 +100,8 @@ See [SMART_CONTRACTS.md](SMART_CONTRACTS.md#tests-forge-test--30-passing): manda
 - ✅ result validation > fails schema, freshness and request mismatch
 - ✅ result validation > quarantines malicious instructions embedded in provider output
 
-## Browser end-to-end (23 checks)
-Public pages render without runtime errors at 1440 px and 390 px (16 checks). The interactive demo completes and labels payment as simulated. The decision view shows the rejected provider with reasons. **Provider onboarding through the UI** publishes a discoverable service (payout verified and registered on-chain). **Buyer onboarding through the UI**: credentials, connection test, rules, on-chain mandate, first paid purchase, and the live execution page with its receipt.
+## Browser end-to-end (29 checks)
+Public pages render without runtime errors at 1440 px and 390 px (16 checks). The interactive demo explains what is happening, reveals the steps one at a time, completes with a **real on-chain payment** and a plain-language summary; the decision view shows the rejected provider with reasons. **Provider onboarding through the UI** publishes a discoverable service (payout verified and registered on-chain). **Buyer onboarding through the UI**: credentials, connection test, rules, on-chain mandate, first paid purchase, and the live execution page with its receipt. **Own wallet** (a stand-in browser wallet backed by a funded local test account): the dashboard shows the shared demo wallet, switches to the visitor's own wallet, and the visitor approves tUSD8, signs the mandate and completes a real first purchase with their own funds.
 
 ## Requirement → test coverage
 | Requirement | Covered by |

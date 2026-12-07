@@ -459,10 +459,11 @@ describe('provider onboarding (Scenario A) and buyer onboarding', () => {
   });
 });
 
-describe('playground (simulation mode)', () => {
-  it('runs without wallet or credentials and is clearly labelled as simulated', async () => {
+describe('playground fallback', () => {
+  it('runs without wallet or credentials; when the shared wallet cannot pay yet, it is a clearly labelled simulation', async () => {
     const start = await api(h, 'POST', '/v1/playground/run', { body: { preset: 'btc_report' } });
-    expect(start.body.simulated).toBe(true);
+    expect(start.body.simulated).toBe(true); // the playground agent has no on-chain authorization in this suite
+    expect(start.body.simulation_reason).toMatch(/being set up/);
     let view: any;
     for (let i = 0; i < 50; i++) {
       view = (await api(h, 'GET', `/v1/playground/runs/${start.body.purchase_id}`)).body;
