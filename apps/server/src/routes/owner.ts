@@ -33,7 +33,7 @@ const hex32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
 const txHash = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
 
 export async function ownerRoutes(app: FastifyInstance, ctx: AppContext, orch: Orchestrator) {
-  const cookieOpts = { path: '/', httpOnly: true, sameSite: 'lax' as const, secure: ctx.cfg.NODE_ENV === 'production', maxAge: 12 * 3600 };
+  const cookieOpts = { path: '/', httpOnly: true, sameSite: 'lax' as const, secure: ctx.cfg.COOKIE_SECURE ?? ctx.cfg.NODE_ENV === 'production', maxAge: 12 * 3600 };
 
   // ---------------------------------------------------------------- auth
   app.post('/v1/auth/nonce', async (req) => {

@@ -11,7 +11,9 @@ RUN npm ci --no-audit --no-fund
 
 FROM deps AS build
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1
+# Next.js fixes the /api proxy target (rewrites) at build time, so it must point at the API container here.
+ARG API_URL=http://server:4000
+ENV NEXT_TELEMETRY_DISABLED=1 API_URL=${API_URL}
 RUN npm run build -w apps/server && npm run build -w apps/providers && npm run build -w apps/web
 
 FROM node:22-bookworm-slim AS runtime

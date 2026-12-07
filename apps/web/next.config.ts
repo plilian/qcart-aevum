@@ -3,7 +3,6 @@ import type { NextConfig } from 'next';
 const API_URL = process.env.API_URL ?? 'http://localhost:4000';
 
 const config: NextConfig = {
-  output: 'standalone',
   poweredByHeader: false,
   reactStrictMode: true,
   // The browser talks to the API through this same origin (/api/*), so the httpOnly session cookie is first-party.

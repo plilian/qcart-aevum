@@ -1,0 +1,6 @@
+# Public entry point. Caddy gets and renews the HTTPS certificate for DOMAIN automatically
+# (DNS for DOMAIN must point at this server, and ports 80 and 443 must be open).
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}

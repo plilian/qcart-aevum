@@ -1,0 +1,13 @@
+# Used when another web server on the host already owns ports 80/443 (deploy/server-deploy.sh picks it).
+# Caddy then serves plain HTTP on a local-only port, and the host's web server terminates HTTPS and
+# forwards qcart's domain here. Visitors' real IPs are kept from the X-Forwarded-For header it sends.
+{
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+:80 {
+	encode zstd gzip
+	reverse_proxy web:3000
+}

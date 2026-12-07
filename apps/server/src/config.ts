@@ -34,6 +34,11 @@ const schema = z.object({
   /** URL the orchestrator uses to reach the Provider Adapter (defaults to this server). */
   ADAPTER_BASE_URL: z.string().url().optional(),
   WEB_ORIGIN: z.string().default('http://localhost:3000'),
+  /** Session cookie Secure flag. Empty = on in production. Set false only to test over plain HTTP. */
+  COOKIE_SECURE: z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v === '' ? undefined : ['1', 'true', 'yes', 'on'].includes(v.toLowerCase()))),
   LOG_LEVEL: z.string().default('info'),
 
   DATABASE_URL: z.string().optional().or(z.literal('').transform(() => undefined)),
